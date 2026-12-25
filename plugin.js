@@ -4,12 +4,16 @@ const https = require('https')
 const http  = require('http')
 
 const PLUGIN_UID = 'com.qua121.comment-translator'
-const DEEPL_FREE_API_HOST = 'api-free.deepl.com'
-const DEEPL_PRO_API_HOST  = 'api.deepl.com'
-const DEEPL_API_PATH      = '/v2/translate'
+const DEEPL_FREE_API_HOST   = 'api-free.deepl.com'
+const DEEPL_PRO_API_HOST    = 'api.deepl.com'
+const DEEPL_API_PATH        = '/v2/translate'
+const GOOGLE_TRANSLATE_HOST = 'translation.googleapis.com'
+const GOOGLE_TRANSLATE_PATH = '/language/translate/v2'
 const OLLAMA_HOST = 'localhost'
 const OLLAMA_PORT = 11434
 const OLLAMA_PATH = '/api/chat'
+const OLLAMA_TAGS_PATH = '/api/tags'
+const DEFAULT_OLLAMA_MODEL = 'translategemma:4b'
 const MAX_TRANSLATIONS = 50
 const MAX_ERRORS = 20
 const MAX_DEBUG = 100
@@ -17,6 +21,18 @@ const QUEUE_CONCURRENCY = 2
 const REQUEST_TIMEOUT_MS = 30000
 const OLLAMA_TIMEOUT_MS       = 300000   // 通常翻訳: 5分
 const OLLAMA_FIRST_TIMEOUT_MS = 3600000  // 初回モデルロード: 1時間
+const OLLAMA_TEST_TIMEOUT_MS  = 5000     // 接続テスト: 5秒
+
+const GOOGLE_LANG_MAP = {
+  'JA':    'ja',
+  'EN-US': 'en',
+  'EN-GB': 'en',
+  'ZH':    'zh',
+  'KO':    'ko',
+  'FR':    'fr',
+  'DE':    'de',
+  'ES':    'es',
+}
 
 const LANG_NAME_FOR_PROMPT = {
   'JA':    'Japanese',
@@ -36,6 +52,7 @@ const SOURCE_LANG_FOR_PROMPT = {
   'OTHER': { name: 'English',  code: 'EN' }, // OTHERは英語として扱う（最頻ケース）
 }
 
+/** 言語判定に使う文字の範囲。detectLangはこの並び順で判定する */
 const LANG_PATTERNS = {
   JA: /[\u3040-\u309F\u30A0-\u30FF]/g,
   KO: /[\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F]/g,
@@ -79,14 +96,10 @@ function detectLang(text) {
   // shouldSkipを通過しても絵文字のみ等でlettersが0になるケースへの防御
   if (letters === 0) return 'OTHER'
 
-  const jaCount = (text.match(LANG_PATTERNS.JA) || []).length
-  if (jaCount >= SCRIPT_MIN_COUNT && jaCount / letters >= SCRIPT_RATIO_THRESHOLD) return 'JA'
-
-  const koCount = (text.match(LANG_PATTERNS.KO) || []).length
-  if (koCount >= SCRIPT_MIN_COUNT && koCount / letters >= SCRIPT_RATIO_THRESHOLD) return 'KO'
-
-  const zhCount = (text.match(LANG_PATTERNS.ZH) || []).length
-  if (zhCount >= SCRIPT_MIN_COUNT && zhCount / letters >= SCRIPT_RATIO_THRESHOLD) return 'ZH'
+  for (const [lang, pattern] of Object.entries(LANG_PATTERNS)) {
+    const count = (text.match(pattern) || []).length
+    if (count >= SCRIPT_MIN_COUNT && count / letters >= SCRIPT_RATIO_THRESHOLD) return lang
+  }
 
   return 'OTHER'
 }
@@ -170,8 +183,76 @@ class LRUCache {
   }
 }
 
+/**
+ * POSTを送り、応答の本文を最後まで受け取ってから onEnd(statusCode, data) を呼ぶ。
+ * 通信エラーとタイムアウトはここで reject する。
+ */
+function postRequest(transport, options, body, { timeoutMs, networkErrorCode, reject, onEnd }) {
+  const req = transport.request(options, (res) => {
+    let data = ''
+    res.on('data', (chunk) => { data += chunk })
+    res.on('end', () => onEnd(res.statusCode, data))
+  })
+
+  req.on('error', (e) => reject({ code: networkErrorCode, message: e.message }))
+
+  req.setTimeout(timeoutMs, () => {
+    req.destroy()
+    reject({ code: 'TIMEOUT', message: 'Request timed out' })
+  })
+
+  req.write(body)
+  req.end()
+}
+
 function isDeepLFreeKey(apiKey) {
   return apiKey.endsWith(':fx')
+}
+
+function callGoogleTranslateAPI(text, apiKey, targetLang = 'JA') {
+  return new Promise((resolve, reject) => {
+    const target = GOOGLE_LANG_MAP[targetLang] || targetLang.toLowerCase().split('-')[0]
+    const body = JSON.stringify({ q: text, target, format: 'text' })
+
+    const options = {
+      hostname: GOOGLE_TRANSLATE_HOST,
+      path: `${GOOGLE_TRANSLATE_PATH}?key=${encodeURIComponent(apiKey)}`,
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(body),
+      },
+    }
+
+    const req = https.request(options, (res) => {
+      let data = ''
+      res.on('data', (chunk) => { data += chunk })
+      res.on('end', () => {
+        if (res.statusCode === 200) {
+          try {
+            const json = JSON.parse(data)
+            resolve(json.data.translations[0].translatedText)
+          } catch (e) {
+            reject({ code: 'PARSE_ERROR', message: e.message })
+          }
+        } else {
+          // 無効なキーでも 403 ではなく 400 が返るため、応答の理由で見分ける
+          const code = data.includes('API_KEY_INVALID') ? 'GOOGLE_INVALID_KEY' : `GOOGLE_${res.statusCode}`
+          reject({ code, message: data })
+        }
+      })
+    })
+
+    req.on('error', (e) => reject({ code: 'GOOGLE_NETWORK_ERROR', message: e.message }))
+
+    req.setTimeout(REQUEST_TIMEOUT_MS, () => {
+      req.destroy()
+      reject({ code: 'TIMEOUT', message: 'Request timed out' })
+    })
+
+    req.write(body)
+    req.end()
+  })
 }
 
 function callDeepLAPI(text, apiKey, targetLang = 'JA') {
@@ -190,11 +271,12 @@ function callDeepLAPI(text, apiKey, targetLang = 'JA') {
       },
     }
 
-    const req = https.request(options, (res) => {
-      let data = ''
-      res.on('data', (chunk) => { data += chunk })
-      res.on('end', () => {
-        if (res.statusCode === 200) {
+    postRequest(https, options, body, {
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      networkErrorCode: 'NETWORK_ERROR',
+      reject,
+      onEnd: (statusCode, data) => {
+        if (statusCode === 200) {
           try {
             const json = JSON.parse(data)
             resolve(json.translations[0].text)
@@ -202,20 +284,10 @@ function callDeepLAPI(text, apiKey, targetLang = 'JA') {
             reject({ code: 'PARSE_ERROR', message: e.message })
           }
         } else {
-          reject({ code: res.statusCode, message: data })
+          reject({ code: statusCode, message: data })
         }
-      })
+      },
     })
-
-    req.on('error', (e) => reject({ code: 'NETWORK_ERROR', message: e.message }))
-
-    req.setTimeout(REQUEST_TIMEOUT_MS, () => {
-      req.destroy()
-      reject({ code: 'TIMEOUT', message: 'Request timed out' })
-    })
-
-    req.write(body)
-    req.end()
   })
 }
 
@@ -253,7 +325,7 @@ function cleanLLMOutput(text) {
   return cleaned || text.trim()
 }
 
-function callOllamaAPI(text, model, targetLang, sourceLang = 'OTHER', timeoutMs = OLLAMA_TIMEOUT_MS) {
+function buildOllamaSystemPrompt(model, targetLang, sourceLang) {
   const targetName = LANG_NAME_FOR_PROMPT[targetLang] || targetLang
   const targetCode = targetLang.split('-')[0] // 'EN-US' → 'EN'
 
@@ -274,12 +346,15 @@ function callOllamaAPI(text, model, targetLang, sourceLang = 'OTHER', timeoutMs 
   if (isQwen) {
     systemPrompt = '/no_think\n' + systemPrompt
   }
+  return systemPrompt
+}
 
+function callOllamaAPI(text, model, targetLang, sourceLang = 'OTHER', timeoutMs = OLLAMA_TIMEOUT_MS) {
   const body = JSON.stringify({
     model,
     stream: false,
     messages: [
-      { role: 'system', content: systemPrompt },
+      { role: 'system', content: buildOllamaSystemPrompt(model, targetLang, sourceLang) },
       { role: 'user',   content: text },
     ],
   })
@@ -296,11 +371,12 @@ function callOllamaAPI(text, model, targetLang, sourceLang = 'OTHER', timeoutMs 
       },
     }
 
-    const req = http.request(options, (res) => {
-      let data = ''
-      res.on('data', (chunk) => { data += chunk })
-      res.on('end', () => {
-        if (res.statusCode === 200) {
+    postRequest(http, options, body, {
+      timeoutMs,
+      networkErrorCode: 'OLLAMA_CONNECT_ERROR',
+      reject,
+      onEnd: (statusCode, data) => {
+        if (statusCode === 200) {
           try {
             const json = JSON.parse(data)
             const raw = json.message?.content
@@ -309,23 +385,48 @@ function callOllamaAPI(text, model, targetLang, sourceLang = 'OTHER', timeoutMs 
           } catch (e) {
             reject({ code: 'PARSE_ERROR', message: e.message })
           }
-        } else if (res.statusCode === 404) {
+        } else if (statusCode === 404) {
           reject({ code: 'OLLAMA_MODEL_NOT_FOUND', message: data })
         } else {
-          reject({ code: 'OLLAMA_ERROR', message: `HTTP ${res.statusCode}: ${data}` })
+          reject({ code: 'OLLAMA_ERROR', message: `HTTP ${statusCode}: ${data}` })
+        }
+      },
+    })
+  })
+}
+
+/** Ollamaの接続テスト。失敗も結果として返すので、rejectはしない */
+function testOllamaConnection() {
+  return new Promise((resolve) => {
+    const finish = (result) => resolve({ code: 200, response: result })
+    const options = {
+      hostname: OLLAMA_HOST,
+      port: OLLAMA_PORT,
+      path: OLLAMA_TAGS_PATH,
+      timeout: OLLAMA_TEST_TIMEOUT_MS,
+    }
+
+    const req = http.get(options, (res) => {
+      let data = ''
+      res.on('data', (chunk) => { data += chunk })
+      res.on('end', () => {
+        if (res.statusCode !== 200) {
+          finish({ ok: false, error: `HTTP ${res.statusCode}` })
+          return
+        }
+        try {
+          const json = JSON.parse(data)
+          finish({ ok: true, models: json.models || [] })
+        } catch (e) {
+          finish({ ok: false, error: 'レスポンス解析エラー' })
         }
       })
     })
-
-    req.on('error', (e) => reject({ code: 'OLLAMA_CONNECT_ERROR', message: e.message }))
-
-    req.setTimeout(timeoutMs, () => {
+    req.on('error', (e) => finish({ ok: false, error: `接続失敗: ${e.message}` }))
+    req.on('timeout', () => {
       req.destroy()
-      reject({ code: 'TIMEOUT', message: 'Request timed out' })
+      finish({ ok: false, error: 'タイムアウト' })
     })
-
-    req.write(body)
-    req.end()
   })
 }
 
@@ -385,6 +486,31 @@ const ERROR_CATALOG = {
     solution: 'デバッグログを確認してください',
     link: null,
   },
+  GOOGLE_INVALID_KEY: {
+    cause: 'Google APIキーが無効です',
+    solution: '設定ページのGoogle Cloud APIキーが正しいか確認してください',
+    link: 'https://console.cloud.google.com/apis/credentials',
+  },
+  GOOGLE_403: {
+    cause: 'Google翻訳APIの利用が拒否されました',
+    solution: 'Google Cloud Consoleで、Cloud Translation APIの有効化、課金の設定、APIキーの制限、割り当ての上限を確認してください',
+    link: 'https://console.cloud.google.com/apis/library/translate.googleapis.com',
+  },
+  GOOGLE_400: {
+    cause: 'Google翻訳APIへのリクエストが不正です',
+    solution: 'デバッグログを確認してください',
+    link: null,
+  },
+  GOOGLE_429: {
+    cause: 'Google翻訳APIのレート制限に達しました',
+    solution: 'しばらく待つと自動回復します',
+    link: null,
+  },
+  GOOGLE_NETWORK_ERROR: {
+    cause: 'Google翻訳サーバーに接続できません',
+    solution: 'インターネット接続を確認してください',
+    link: null,
+  },
 }
 
 function categorizeError(code) {
@@ -393,6 +519,53 @@ function categorizeError(code) {
     solution: 'デバッグログを確認してください',
     link: null,
   }
+}
+
+/** 画面から取得と消去ができる一覧。キーはAPIで使う名前 */
+const STORE_LISTS = new Map([
+  ['translations', { storeKey: 'translations', logLabel: 'translations' }],
+  ['errors',       { storeKey: 'errors',       logLabel: 'errors' }],
+  ['debug',        { storeKey: 'debugLog',     logLabel: 'debug log' }],
+])
+
+/** storeの一覧の先頭に追加し、上限を超えた古いものを捨てる */
+function prependToStore(store, key, entry, maxLength) {
+  const list = store.get(key) || []
+  list.unshift(entry)
+  if (list.length > maxLength) list.length = maxLength
+  store.set(key, list)
+}
+
+function addTranslation(store, { id, name, lang, engine, text, translated }) {
+  const entry = {
+    id,
+    name,
+    lang,
+    engine,
+    original: text,
+    translated,
+    timestamp: new Date().toISOString(),
+    status: 'ok',
+  }
+  prependToStore(store, 'translations', entry, MAX_TRANSLATIONS)
+}
+
+/** APIキー未設定のエラーがあれば取り除き、代わりに「解決済み」を先頭に置く */
+function resolveApiKeyErrors(store) {
+  const errors = store.get('errors') || []
+  const hadApiKeyError = errors.some((e) => e.code === 'API_KEY_EMPTY')
+  const filtered = errors.filter((e) => e.code !== 'API_KEY_EMPTY')
+  if (hadApiKeyError) {
+    filtered.unshift({
+      code: 'RESOLVED',
+      message: 'APIキーが設定されました',
+      cause: '解決済み',
+      solution: 'APIキーのエラーは解消されました',
+      link: null,
+      timestamp: new Date().toISOString(),
+    })
+  }
+  store.set('errors', filtered)
 }
 
 const plugin = {
@@ -405,9 +578,10 @@ const plugin = {
 
   defaultState: {
     apiKey: '',
+    googleApiKey: '',
     engine: 'deepl',
     targetLang: 'JA',
-    ollamaModel: 'translategemma:4b',
+    ollamaModel: DEFAULT_OLLAMA_MODEL,
     translations: [],
     errors: [],
     debugLog: [],
@@ -433,8 +607,11 @@ const plugin = {
     this._log('INFO', `plugin dir: ${dir}`)
     this._log('INFO', `engine: ${store.get('engine')} / targetLang: ${store.get('targetLang')}`)
 
-    if (store.get('engine') !== 'ollama' && !store.get('apiKey')) {
+    const engine = store.get('engine')
+    if (engine === 'deepl' && !store.get('apiKey')) {
       this._log('INFO', 'DeepL APIキーが未設定です。設定ページから入力してください。')
+    } else if (engine === 'google' && !store.get('googleApiKey')) {
+      this._log('INFO', 'Google APIキーが未設定です。設定ページから入力してください。')
     }
   },
 
@@ -497,25 +674,19 @@ const plugin = {
     const engine = store.get('engine') || 'deepl'
     const targetLang = store.get('targetLang') || 'JA'
 
-    if (engine === 'deepl') {
-      const apiKey = store.get('apiKey')
-      if (!apiKey) {
-        this._log('DEBUG', `翻訳スキップ: APIキー未設定 (text="${text.slice(0, 20)}")`)
-        return
-      }
+    if (engine === 'deepl' && !store.get('apiKey')) {
+      this._log('DEBUG', `翻訳スキップ: DeepL APIキー未設定 (text="${text.slice(0, 20)}")`)
+      return
+    }
+    if (engine === 'google' && !store.get('googleApiKey')) {
+      this._log('DEBUG', `翻訳スキップ: Google APIキー未設定 (text="${text.slice(0, 20)}")`)
+      return
     }
 
     const cached = this._translationCache?.get(text)
     if (cached) {
       this._log('INFO', `cache hit: "${text.slice(0, 20)}"`)
-      const entry = {
-        id, name, lang, original: text, translated: cached,
-        timestamp: new Date().toISOString(), status: 'ok',
-      }
-      const list = store.get('translations') || []
-      list.unshift(entry)
-      if (list.length > MAX_TRANSLATIONS) list.length = MAX_TRANSLATIONS
-      store.set('translations', list)
+      addTranslation(store, { id, name, lang, engine, text, translated: cached })
       this._stateVersion++
       return
     }
@@ -523,7 +694,7 @@ const plugin = {
     try {
       let translated
       if (engine === 'ollama') {
-        const model = store.get('ollamaModel') || 'translategemma:4b'
+        const model = store.get('ollamaModel') || DEFAULT_OLLAMA_MODEL
         const isFirst = this._ollamaFirstRequest
         this._ollamaFirstRequest = false
         const timeout = isFirst ? OLLAMA_FIRST_TIMEOUT_MS : OLLAMA_TIMEOUT_MS
@@ -532,20 +703,25 @@ const plugin = {
         } else {
           this._log('INFO', `ollama (${model}): "${text.slice(0, 20)}"`)
         }
+        const translate = () => this._ollamaQueue.add(() =>
+          callOllamaAPI(text, model, targetLang, lang, timeout)
+        )
         try {
-          translated = await this._ollamaQueue.add(() =>
-            callOllamaAPI(text, model, targetLang, lang, timeout)
-          )
+          translated = await translate()
         } catch (retryErr) {
           if (retryErr?.code === 'OLLAMA_EMPTY') {
             this._log('INFO', `ollama empty response, retrying: "${text.slice(0, 20)}"`)
-            translated = await this._ollamaQueue.add(() =>
-              callOllamaAPI(text, model, targetLang, lang, timeout)
-            )
+            translated = await translate()
           } else {
             throw retryErr
           }
         }
+      } else if (engine === 'google') {
+        const googleApiKey = store.get('googleApiKey')
+        this._log('INFO', `google translate: "${text.slice(0, 20)}"`)
+        translated = await this._queue.add(() =>
+          callGoogleTranslateAPI(text, googleApiKey, targetLang)
+        )
       } else {
         const apiKey = store.get('apiKey')
         translated = await this._queue.add(() =>
@@ -556,22 +732,8 @@ const plugin = {
       this._log('INFO', `ok: "${text.slice(0, 20)}" → "${translated.slice(0, 20)}"`)
       if (this._translationCache) this._translationCache.set(text, translated)
 
-      const entry = {
-        id,
-        name,
-        lang,
-        original: text,
-        translated,
-        timestamp: new Date().toISOString(),
-        status: 'ok',
-      }
-
-      const list = store.get('translations') || []
-      list.unshift(entry)
-      if (list.length > MAX_TRANSLATIONS) list.length = MAX_TRANSLATIONS
-      store.set('translations', list)
+      addTranslation(store, { id, name, lang, engine, text, translated })
       this._stateVersion++
-
     } catch (err) {
       if (err?.code === 'CANCELLED') return
       const code = err?.code ?? 'UNKNOWN'
@@ -581,15 +743,10 @@ const plugin = {
   },
 
   _log(level, message) {
-    if (!this._store) {
-      console.info(`[${level}] ${message}`)
-      return
+    if (this._store) {
+      const entry = { level, message, timestamp: new Date().toISOString() }
+      prependToStore(this._store, 'debugLog', entry, MAX_DEBUG)
     }
-    const entry = { level, message, timestamp: new Date().toISOString() }
-    const list = this._store.get('debugLog') || []
-    list.unshift(entry)
-    if (list.length > MAX_DEBUG) list.length = MAX_DEBUG
-    this._store.set('debugLog', list)
     console.info(`[${level}] ${message}`)
   },
 
@@ -604,10 +761,7 @@ const plugin = {
       link: info.link,
       timestamp: new Date().toISOString(),
     }
-    const list = this._store.get('errors') || []
-    list.unshift(entry)
-    if (list.length > MAX_ERRORS) list.length = MAX_ERRORS
-    this._store.set('errors', list)
+    prependToStore(this._store, 'errors', entry, MAX_ERRORS)
     this._stateVersion++
     this._log('ERROR', `[${code}] ${message}`)
   },
@@ -620,53 +774,22 @@ const plugin = {
       case 'GET': {
         const type = req.params?.type
 
-        if (type === 'translations') {
-          return { code: 200, response: { translations: store.get('translations') || [] } }
-        }
-        if (type === 'errors') {
-          return { code: 200, response: { errors: store.get('errors') || [] } }
-        }
-        if (type === 'debug') {
-          return { code: 200, response: { debugLog: store.get('debugLog') || [] } }
+        const list = STORE_LISTS.get(type)
+        if (list) {
+          return { code: 200, response: { [list.storeKey]: store.get(list.storeKey) || [] } }
         }
         if (type === 'ollama_test') {
-          return new Promise((resolve) => {
-            const ollamaReq = http.get(
-              { hostname: OLLAMA_HOST, port: OLLAMA_PORT, path: '/api/tags', timeout: 5000 },
-              (res) => {
-                let data = ''
-                res.on('data', (chunk) => { data += chunk })
-                res.on('end', () => {
-                  if (res.statusCode === 200) {
-                    try {
-                      const json = JSON.parse(data)
-                      resolve({ code: 200, response: { ok: true, models: json.models || [] } })
-                    } catch (e) {
-                      resolve({ code: 200, response: { ok: false, error: 'レスポンス解析エラー' } })
-                    }
-                  } else {
-                    resolve({ code: 200, response: { ok: false, error: `HTTP ${res.statusCode}` } })
-                  }
-                })
-              }
-            )
-            ollamaReq.on('error', (e) => {
-              resolve({ code: 200, response: { ok: false, error: `接続失敗: ${e.message}` } })
-            })
-            ollamaReq.on('timeout', () => {
-              ollamaReq.destroy()
-              resolve({ code: 200, response: { ok: false, error: 'タイムアウト' } })
-            })
-          })
+          return testOllamaConnection()
         }
         if (type === 'settings') {
           return {
             code: 200,
             response: {
               apiKeySet: !!store.get('apiKey'),
+              googleApiKeySet: !!store.get('googleApiKey'),
               engine: store.get('engine'),
               targetLang: store.get('targetLang'),
-              ollamaModel: store.get('ollamaModel') || 'translategemma:4b',
+              ollamaModel: store.get('ollamaModel') || DEFAULT_OLLAMA_MODEL,
             },
           }
         }
@@ -694,7 +817,10 @@ const plugin = {
           store.set('apiKey', body.apiKey)
           this._commentStructureLogged = false
         }
-        if (body.engine !== undefined && (body.engine === 'deepl' || body.engine === 'ollama')) {
+        if (body.googleApiKey !== undefined) {
+          store.set('googleApiKey', body.googleApiKey)
+        }
+        if (body.engine !== undefined && (body.engine === 'deepl' || body.engine === 'ollama' || body.engine === 'google')) {
           store.set('engine', body.engine)
           if (this._translationCache) this._translationCache.clear()
         }
@@ -707,24 +833,15 @@ const plugin = {
           if (this._translationCache) this._translationCache.clear()
         }
 
-        const logBody = { ...body, apiKey: body.apiKey !== undefined ? '***' : undefined }
+        const logBody = {
+          ...body,
+          apiKey: body.apiKey !== undefined ? '***' : undefined,
+          googleApiKey: body.googleApiKey !== undefined ? '***' : undefined,
+        }
         this._log('INFO', `settings updated: ${JSON.stringify(logBody)}`)
 
         if (body.apiKey) {
-          const errors = store.get('errors') || []
-          const hadApiKeyError = errors.some((e) => e.code === 'API_KEY_EMPTY')
-          const filtered = errors.filter((e) => e.code !== 'API_KEY_EMPTY')
-          if (hadApiKeyError) {
-            filtered.unshift({
-              code: 'RESOLVED',
-              message: 'APIキーが設定されました',
-              cause: '解決済み',
-              solution: 'APIキーのエラーは解消されました',
-              link: null,
-              timestamp: new Date().toISOString(),
-            })
-          }
-          store.set('errors', filtered)
+          resolveApiKeyErrors(store)
           this._stateVersion++
         }
 
@@ -732,23 +849,11 @@ const plugin = {
       }
 
       case 'DELETE': {
-        const target = req.params?.target
-        if (target === 'translations') {
-          store.set('translations', [])
+        const list = STORE_LISTS.get(req.params?.target)
+        if (list) {
+          store.set(list.storeKey, [])
           this._stateVersion++
-          this._log('INFO', 'translations cleared')
-          return { code: 200, response: { ok: true } }
-        }
-        if (target === 'errors') {
-          store.set('errors', [])
-          this._stateVersion++
-          this._log('INFO', 'errors cleared')
-          return { code: 200, response: { ok: true } }
-        }
-        if (target === 'debug') {
-          store.set('debugLog', [])
-          this._stateVersion++
-          this._log('INFO', 'debug log cleared')
+          this._log('INFO', `${list.logLabel} cleared`)
           return { code: 200, response: { ok: true } }
         }
         return { code: 400, response: { error: 'unknown target. use: translations | errors | debug' } }
