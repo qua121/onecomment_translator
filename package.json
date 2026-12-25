@@ -4,6 +4,9 @@
   "description": "わんコメ用コメント翻訳プラグイン（DeepL / Google翻訳 / Ollama対応）",
   "private": true,
   "main": "plugin.js",
+  "scripts": {
+    "test": "node --test"
+  },
   "author": "qua121",
   "license": "MIT",
   "keywords": [

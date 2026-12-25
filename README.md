@@ -45,8 +45,8 @@
 
 #### Google翻訳 を使う場合
 
-1. [Google Cloud Console](https://console.cloud.google.com/apis/library/translate.googleapis.com) で **Cloud Translation API** を有効化
-2. APIキーを発行する（認証情報 → APIキーを作成）
+1. [Google Cloud Console](https://console.cloud.google.com/apis/library/translate.googleapis.com) で **Cloud Translation API** を有効化（課金の設定が必要な場合があります）
+2. APIキーを発行する（認証情報 → APIキーを作成）。キーの制限で、使えるAPIを Cloud Translation API だけにすることをおすすめします
 3. **設定** タブで翻訳エンジンを **Google翻訳** に選択
 4. Google Cloud APIキーを入力して **保存**
 
@@ -87,7 +87,7 @@
 
 | エンジン | 送信先 | 備考 |
 |----------|--------|------|
-| DeepL | DeepL社サーバー | Free APIはサービス改善に使用される場合あり |
+| DeepL | DeepL社サーバー | Free APIはサービス改善に使用される場合あり。Pro APIは翻訳後すぐに削除 |
 | Google翻訳 | Google社サーバー | [Google Cloud プライバシーポリシー](https://cloud.google.com/terms/cloud-privacy-notice) 参照 |
 | Ollama | ローカルのみ | 外部送信なし |
 
@@ -126,6 +126,9 @@ Google Cloud Translation API は一定量（月500,000文字）の無料枠が�
 - コメントのテキストが Google 社のサーバーに送信されます
 - Cloud Translation API の利用規約（[https://cloud.google.com/terms](https://cloud.google.com/terms)）への準拠はユーザーの責任です
 - 無料枠超過後は従量課金が発生します。利用量の管理はユーザーの責任です
+- このエンジンでの翻訳には [Google Cloud Translation](https://cloud.google.com/translate) を使用しています（powered by [Google 翻訳](https://translate.google.com)）
+
+> THIS SERVICE MAY CONTAIN TRANSLATIONS POWERED BY GOOGLE. GOOGLE DISCLAIMS ALL WARRANTIES RELATED TO THE TRANSLATIONS, EXPRESS OR IMPLIED, INCLUDING ANY WARRANTIES OF ACCURACY, RELIABILITY, AND ANY IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
 
 #### Ollama（ローカルLLM）を使用する場合
 

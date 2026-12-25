@@ -220,6 +220,13 @@
       word-break: break-word;
     }
 
+    .google-attribution {
+      display: inline-block;
+      margin-top: 4px;
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+
     .error-list {
       display: flex;
       flex-direction: column;
@@ -609,7 +616,9 @@
       />
       <span style="font-size:11px; color:var(--text-dim)">
         <a href="https://console.cloud.google.com/apis/library/translate.googleapis.com" target="_blank" style="color:var(--accent)">Google Cloud Console</a> でCloud Translation APIを有効化し、APIキーを発行してください。
-        ※ コメントテキストがGoogleサーバーに送信されます
+        ※ コメントテキストがGoogleサーバーに送信されます<br>
+        ※ 無料枠（月50万文字）を超えると、自動で料金が発生します。Google Cloud Consoleで割り当ての上限や予算アラートを設定できます（<a href="https://cloud.google.com/translate/pricing" target="_blank" style="color:var(--accent)">料金</a>）<br>
+        THIS SERVICE MAY CONTAIN TRANSLATIONS POWERED BY GOOGLE. GOOGLE DISCLAIMS ALL WARRANTIES RELATED TO THE TRANSLATIONS, EXPRESS OR IMPLIED, INCLUDING ANY WARRANTIES OF ACCURACY, RELIABILITY, AND ANY IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
       </span>
     </div>
 
@@ -835,6 +844,7 @@ OLLAMA_KV_CACHE_TYPE=q8_0</div>
         <div class="card-translated">
           <span class="card-arrow">→</span>${escHtml(item.translated)}
         </div>
+        ${item.engine === 'google' ? '<a class="google-attribution" href="https://translate.google.com" target="_blank">powered by Google 翻訳</a>' : ''}
       </div>`
     ).join('')
     if (wasAtTop) el.scrollTop = 0
