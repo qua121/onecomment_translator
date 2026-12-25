@@ -220,6 +220,11 @@
       word-break: break-word;
     }
 
+    .google-attribution {
+      display: inline-block;
+      margin-top: 6px;
+    }
+
     .error-list {
       display: flex;
       flex-direction: column;
@@ -584,7 +589,7 @@
   <div class="settings-section">
     <div class="settings-title">翻訳エンジン設定</div>
 
-    <div class="form-row">
+    <div class="form-row" id="deeplKeyRow">
       <label for="apiKey">DeepL APIキー（Free / Pro 自動判定）</label>
       <input
         type="password"
@@ -599,10 +604,27 @@
       </span>
     </div>
 
+    <div class="form-row" id="googleKeyRow" style="display:none">
+      <label for="googleApiKey">Google Cloud APIキー</label>
+      <input
+        type="password"
+        id="googleApiKey"
+        placeholder="AIzaSy..."
+        autocomplete="off"
+      />
+      <span style="font-size:11px; color:var(--text-dim)">
+        <a href="https://console.cloud.google.com/apis/library/translate.googleapis.com" target="_blank" style="color:var(--accent)">Google Cloud Console</a> でCloud Translation APIを有効化し、APIキーを発行してください。
+        ※ コメントテキストがGoogleサーバーに送信されます<br>
+        ※ 無料枠（月50万文字）を超えると、自動で料金が発生します。Google Cloud Consoleで割り当ての上限や予算アラートを設定できます（<a href="https://cloud.google.com/translate/pricing" target="_blank" style="color:var(--accent)">料金</a>）<br>
+        このサービスには、Google により提供される翻訳が含まれる場合があります。Google は、明示的か黙示的かを問わず、翻訳に関するすべての保証（精度、信頼性に関するあらゆる保証、および商品性、特定目的への適合性、第三者の権利の非侵害性に関するあらゆる黙示的保証を含みます）を放棄します。
+      </span>
+    </div>
+
     <div class="form-row">
       <label for="engineSelect">翻訳エンジン</label>
       <select id="engineSelect" onchange="onEngineChange(this.value)">
         <option value="deepl">DeepL（推奨）</option>
+        <option value="google">Google翻訳</option>
         <option value="ollama">ローカル / Ollama</option>
       </select>
     </div>
@@ -776,6 +798,11 @@ OLLAMA_KV_CACHE_TYPE=q8_0</div>
     EN: '🇺🇸 EN', ES: '🇪🇸 ES', OTHER: '🌐',
   }
 
+  // Google が配布する公式バッジ。規約により、訳文の隣に改変せず表示する
+  // https://docs.cloud.google.com/translate/attribution
+  const GOOGLE_BADGE = 'data:image/png;base64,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'
+  const GOOGLE_ATTRIBUTION = `<a class="google-attribution" href="http://translate.google.com" target="_blank"><img src="${GOOGLE_BADGE}" width="176" height="16" alt="powered by Google 翻訳" /></a>`
+
   let currentTab = 'translations'
   let lastVersion = -1
 
@@ -824,6 +851,7 @@ OLLAMA_KV_CACHE_TYPE=q8_0</div>
         <div class="card-translated">
           <span class="card-arrow">→</span>${escHtml(item.translated)}
         </div>
+        ${item.engine === 'google' ? GOOGLE_ATTRIBUTION : ''}
       </div>`
     ).join('')
     if (wasAtTop) el.scrollTop = 0
@@ -955,9 +983,10 @@ OLLAMA_KV_CACHE_TYPE=q8_0</div>
       const res = await fetch(`${API_BASE}?type=settings`)
       const json = await res.json()
       const s = json.response || json
-      document.getElementById('apiKey').value       = s.apiKeySet ? '（設定済み）' : ''
-      document.getElementById('engineSelect').value  = s.engine || 'deepl'
-      document.getElementById('targetLang').value    = s.targetLang || 'JA'
+      document.getElementById('apiKey').value          = s.apiKeySet ? '（設定済み）' : ''
+      document.getElementById('googleApiKey').value    = s.googleApiKeySet ? '（設定済み）' : ''
+      document.getElementById('engineSelect').value    = s.engine || 'deepl'
+      document.getElementById('targetLang').value      = s.targetLang || 'JA'
       document.getElementById('ollamaModelText').value = s.ollamaModel || 'translategemma:4b'
       onEngineChange(s.engine || 'deepl')
     } catch (e) {
@@ -966,15 +995,16 @@ OLLAMA_KV_CACHE_TYPE=q8_0</div>
   }
 
   function onEngineChange(engine) {
-    document.getElementById('ollamaModelRow').style.display =
-      engine === 'ollama' ? '' : 'none'
-    document.getElementById('apiKey').closest('.form-row').style.display =
-      engine === 'ollama' ? 'none' : ''
+    document.getElementById('deeplKeyRow').style.display  = engine === 'deepl'  ? '' : 'none'
+    document.getElementById('googleKeyRow').style.display = engine === 'google' ? '' : 'none'
+    document.getElementById('ollamaModelRow').style.display = engine === 'ollama' ? '' : 'none'
   }
 
   async function saveSettings() {
-    const apiKeyEl = document.getElementById('apiKey')
-    const apiKeyVal = apiKeyEl.value.trim()
+    const apiKeyEl       = document.getElementById('apiKey')
+    const googleApiKeyEl = document.getElementById('googleApiKey')
+    const apiKeyVal       = apiKeyEl.value.trim()
+    const googleApiKeyVal = googleApiKeyEl.value.trim()
 
     const body = {
       engine:      document.getElementById('engineSelect').value,
@@ -984,6 +1014,9 @@ OLLAMA_KV_CACHE_TYPE=q8_0</div>
 
     if (apiKeyVal && apiKeyVal !== '（設定済み）') {
       body.apiKey = apiKeyVal
+    }
+    if (googleApiKeyVal && googleApiKeyVal !== '（設定済み）') {
+      body.googleApiKey = googleApiKeyVal
     }
 
     try {
@@ -998,6 +1031,9 @@ OLLAMA_KV_CACHE_TYPE=q8_0</div>
         showResult(result, '--ok', '✅ 保存しました')
         if (body.apiKey) {
           apiKeyEl.value = '（設定済み）'
+        }
+        if (body.googleApiKey) {
+          googleApiKeyEl.value = '（設定済み）'
         }
       } else {
         showResult(result, '--error', '❌ 保存に失敗しました')

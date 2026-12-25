@@ -119,7 +119,7 @@ describe('DeepL', () => {
     await reply(0, 200, deepl('こんにちは'))
     assert.deepEqual(state.translations, [{
       id: 'c1', name: 'viewer', lang: 'OTHER', original: 'Hello & world',
-      translated: 'こんにちは', timestamp: NOW, status: 'ok',
+      engine: 'deepl', translated: 'こんにちは', timestamp: NOW, status: 'ok',
     }])
     assert.deepEqual(state.errors, [])
   })
@@ -334,7 +334,7 @@ describe('キャッシュと件数の上限', () => {
     assert.equal(requests.length, 1)
     assert.deepEqual(state.translations[0], {
       id: 'second', name: 'viewer', lang: 'OTHER', original: 'Hello world',
-      translated: 'こんにちは', timestamp: NOW, status: 'ok',
+      engine: 'deepl', translated: 'こんにちは', timestamp: NOW, status: 'ok',
     })
     assert.equal(state.translations.length, 2)
   })
