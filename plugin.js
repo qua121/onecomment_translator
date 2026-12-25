@@ -143,6 +143,28 @@ class LRUCache {
   }
 }
 
+/**
+ * POSTを送り、応答の本文を最後まで受け取ってから onEnd(statusCode, data) を呼ぶ。
+ * 通信エラーとタイムアウトはここで reject する。
+ */
+function postRequest(transport, options, body, { timeoutMs, networkErrorCode, reject, onEnd }) {
+  const req = transport.request(options, (res) => {
+    let data = ''
+    res.on('data', (chunk) => { data += chunk })
+    res.on('end', () => onEnd(res.statusCode, data))
+  })
+
+  req.on('error', (e) => reject({ code: networkErrorCode, message: e.message }))
+
+  req.setTimeout(timeoutMs, () => {
+    req.destroy()
+    reject({ code: 'TIMEOUT', message: 'Request timed out' })
+  })
+
+  req.write(body)
+  req.end()
+}
+
 function isDeepLFreeKey(apiKey) {
   return apiKey.endsWith(':fx')
 }
@@ -163,11 +185,12 @@ function callDeepLAPI(text, apiKey, targetLang = 'JA') {
       },
     }
 
-    const req = https.request(options, (res) => {
-      let data = ''
-      res.on('data', (chunk) => { data += chunk })
-      res.on('end', () => {
-        if (res.statusCode === 200) {
+    postRequest(https, options, body, {
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      networkErrorCode: 'NETWORK_ERROR',
+      reject,
+      onEnd: (statusCode, data) => {
+        if (statusCode === 200) {
           try {
             const json = JSON.parse(data)
             resolve(json.translations[0].text)
@@ -175,20 +198,10 @@ function callDeepLAPI(text, apiKey, targetLang = 'JA') {
             reject({ code: 'PARSE_ERROR', message: e.message })
           }
         } else {
-          reject({ code: res.statusCode, message: data })
+          reject({ code: statusCode, message: data })
         }
-      })
+      },
     })
-
-    req.on('error', (e) => reject({ code: 'NETWORK_ERROR', message: e.message }))
-
-    req.setTimeout(REQUEST_TIMEOUT_MS, () => {
-      req.destroy()
-      reject({ code: 'TIMEOUT', message: 'Request timed out' })
-    })
-
-    req.write(body)
-    req.end()
   })
 }
 
@@ -257,11 +270,12 @@ function callOllamaAPI(text, model, targetLang, sourceLang = 'OTHER', timeoutMs 
       },
     }
 
-    const req = http.request(options, (res) => {
-      let data = ''
-      res.on('data', (chunk) => { data += chunk })
-      res.on('end', () => {
-        if (res.statusCode === 200) {
+    postRequest(http, options, body, {
+      timeoutMs,
+      networkErrorCode: 'OLLAMA_CONNECT_ERROR',
+      reject,
+      onEnd: (statusCode, data) => {
+        if (statusCode === 200) {
           try {
             const json = JSON.parse(data)
             const raw = json.message?.content
@@ -270,23 +284,13 @@ function callOllamaAPI(text, model, targetLang, sourceLang = 'OTHER', timeoutMs 
           } catch (e) {
             reject({ code: 'PARSE_ERROR', message: e.message })
           }
-        } else if (res.statusCode === 404) {
+        } else if (statusCode === 404) {
           reject({ code: 'OLLAMA_MODEL_NOT_FOUND', message: data })
         } else {
-          reject({ code: 'OLLAMA_ERROR', message: `HTTP ${res.statusCode}: ${data}` })
+          reject({ code: 'OLLAMA_ERROR', message: `HTTP ${statusCode}: ${data}` })
         }
-      })
+      },
     })
-
-    req.on('error', (e) => reject({ code: 'OLLAMA_CONNECT_ERROR', message: e.message }))
-
-    req.setTimeout(timeoutMs, () => {
-      req.destroy()
-      reject({ code: 'TIMEOUT', message: 'Request timed out' })
-    })
-
-    req.write(body)
-    req.end()
   })
 }
 
