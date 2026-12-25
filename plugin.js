@@ -47,7 +47,34 @@ const SCRIPT_MIN_COUNT = 2
 /** 全文字中の該当スクリプト占有率の閾値。英語主体コメントの誤判定を抑制 */
 const SCRIPT_RATIO_THRESHOLD = 0.25
 
+/** 日本の新字体や国字など、中国語では使わない漢字(と「々」)。漢字だけの日本語を見分ける */
+const JA_ONLY_KANJI = /[々両乗亀仏仮価働円処剣効勧勲匂単厳収咲営団囲図圏圧塩壊壱売変奨姉娯嬢実対専峠巣巻帯帰広廃弾従徳応恵悩悪懐戦戻抜択拝拠拡挙挿捜掲揺摂撃斉斎暁暦枠栄桜検楽様権歓歩歯歳毎気沢浄涙渇済渉渋満滝瀬焼犠猟獣産畑畳痩発県砕稲穏窓竜粋粛経絵継続総緑縁縄縦繊聡聴脳臓艶蔵薬蛍覚覧観訳読謡譲賛転軽辺込遅郷酔醤釈鉄銭録関闘陥険隠雑霊頬頼顔駅駆騒験髪鶏麺黒黙]/
+
+/**
+ * 字の形では中国語と区別できない、配信コメントでよく使う日本語。
+ * コメント全体がこの語だけ(末尾の「w」は可)でできているときに日本語とみなす
+ */
+const JA_KANJI_WORDS = /^(?:最高|最強|神回|神曲|神業|神展開|大草原|草|笑|神|乙|了解|感謝|感動|天才|完璧|優勝|勝利|初見|大丈夫|無理|余裕|同意|同感|納得|正解|正論|爆笑|爆死|流石|素敵|上手|下手|美味|本当|今日|拍手|復活|待機|乾杯|降臨|優秀|名曲|名言|朗報|悲報|確定)+[wｗ]*$/i
+
+/** 漢字と隣り合うかな1文字(「神回だ」「お疲」)。顔文字のかな(「(￣▽￣)ノ」)は隣り合わない */
+const KANA_NEXT_TO_KANJI = /\p{Script=Han}[ぁ-ゖァ-ヺー]|[ぁ-ゖァ-ヺー]\p{Script=Han}/u
+/** 「你の名字」のように、かなが混ざっていても中国語とわかる漢字 */
+const ZH_ONLY_HANZI = /[你您她们們这這吗嗎吧呢啊很]/
+
+/** かなが少ない、または漢字だけの日本語かどうか */
+function isKanjiHeavyJapanese(text) {
+  const letters = text.replace(/[\s\p{P}\p{S}\p{N}]/gu, '')
+  if (JA_KANJI_WORDS.test(letters)) return true
+  if (text.match(LANG_PATTERNS.KO) || ZH_ONLY_HANZI.test(text)) return false
+  if (!JA_ONLY_KANJI.test(text) && !KANA_NEXT_TO_KANJI.test(text)) return false
+
+  const count = (text.match(/[\p{Script=Han}ぁ-ゖァ-ヺー]/gu) || []).length
+  return count >= SCRIPT_MIN_COUNT && count / letters.length >= SCRIPT_RATIO_THRESHOLD
+}
+
 function detectLang(text) {
+  if (isKanjiHeavyJapanese(text)) return 'JA'
+
   const letters = text.replace(/[\s\p{P}\p{S}\p{N}]/gu, '').length
   // shouldSkipを通過しても絵文字のみ等でlettersが0になるケースへの防御
   if (letters === 0) return 'OTHER'
