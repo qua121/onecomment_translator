@@ -187,7 +187,9 @@ function callGoogleTranslateAPI(text, apiKey, targetLang = 'JA') {
             reject({ code: 'PARSE_ERROR', message: e.message })
           }
         } else {
-          reject({ code: `GOOGLE_${res.statusCode}`, message: data })
+          // 無効なキーでも 403 ではなく 400 が返るため、応答の理由で見分ける
+          const code = data.includes('API_KEY_INVALID') ? 'GOOGLE_INVALID_KEY' : `GOOGLE_${res.statusCode}`
+          reject({ code, message: data })
         }
       })
     })
@@ -403,9 +405,14 @@ const ERROR_CATALOG = {
     solution: 'デバッグログを確認してください',
     link: null,
   },
+  GOOGLE_INVALID_KEY: {
+    cause: 'Google APIキーが無効です',
+    solution: '設定ページのGoogle Cloud APIキーが正しいか確認してください',
+    link: 'https://console.cloud.google.com/apis/credentials',
+  },
   GOOGLE_403: {
-    cause: 'Google APIキーが無効、またはCloud Translation APIが有効化されていません',
-    solution: 'Google Cloud ConsoleでAPIキーとCloud Translation APIの設定を確認してください',
+    cause: 'Google翻訳APIの利用が拒否されました',
+    solution: 'Google Cloud Consoleで、Cloud Translation APIの有効化、課金の設定、APIキーの制限、割り当ての上限を確認してください',
     link: 'https://console.cloud.google.com/apis/library/translate.googleapis.com',
   },
   GOOGLE_400: {
@@ -552,7 +559,7 @@ const plugin = {
     if (cached) {
       this._log('INFO', `cache hit: "${text.slice(0, 20)}"`)
       const entry = {
-        id, name, lang, original: text, translated: cached,
+        id, name, lang, engine, original: text, translated: cached,
         timestamp: new Date().toISOString(), status: 'ok',
       }
       const list = store.get('translations') || []
@@ -609,6 +616,7 @@ const plugin = {
         id,
         name,
         lang,
+        engine,
         original: text,
         translated,
         timestamp: new Date().toISOString(),
@@ -760,7 +768,11 @@ const plugin = {
           if (this._translationCache) this._translationCache.clear()
         }
 
-        const logBody = { ...body, apiKey: body.apiKey !== undefined ? '***' : undefined }
+        const logBody = {
+          ...body,
+          apiKey: body.apiKey !== undefined ? '***' : undefined,
+          googleApiKey: body.googleApiKey !== undefined ? '***' : undefined,
+        }
         this._log('INFO', `settings updated: ${JSON.stringify(logBody)}`)
 
         if (body.apiKey) {
