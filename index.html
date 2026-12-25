@@ -823,15 +823,19 @@ OLLAMA_KV_CACHE_TYPE=q8_0</div>
     return d.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
   }
 
+  function emptyStateHtml(icon, message) {
+    return `
+        <div class="empty-state">
+          <div class="icon">${icon}</div>
+          <p>${message}</p>
+        </div>`
+  }
+
   function renderTranslations(list) {
     const el = document.getElementById('translationList')
     const scrollBtn = document.getElementById('scrollToTopBtn')
     if (!list || list.length === 0) {
-      el.innerHTML = `
-        <div class="empty-state">
-          <div class="icon">🌐</div>
-          <p>日本語以外のコメントが来ると翻訳が表示されます</p>
-        </div>`
+      el.innerHTML = emptyStateHtml('🌐', '日本語以外のコメントが来ると翻訳が表示されます')
       if (scrollBtn) scrollBtn.style.display = 'none'
       return
     }
@@ -876,11 +880,7 @@ OLLAMA_KV_CACHE_TYPE=q8_0</div>
     dot.className = 'status-dot ' + (realErrors.length > 0 ? 'error' : 'ok')
 
     if (!list || list.length === 0) {
-      el.innerHTML = `
-        <div class="empty-state">
-          <div class="icon">✅</div>
-          <p>エラーはありません</p>
-        </div>`
+      el.innerHTML = emptyStateHtml('✅', 'エラーはありません')
       return
     }
 
@@ -904,11 +904,7 @@ OLLAMA_KV_CACHE_TYPE=q8_0</div>
   function renderDebug(list) {
     const el = document.getElementById('debugLog')
     if (!list || list.length === 0) {
-      el.innerHTML = `
-        <div class="empty-state">
-          <div class="icon">📋</div>
-          <p>ログはまだありません</p>
-        </div>`
+      el.innerHTML = emptyStateHtml('📋', 'ログはまだありません')
       return
     }
     el.innerHTML = list.map(item => `
@@ -920,12 +916,17 @@ OLLAMA_KV_CACHE_TYPE=q8_0</div>
     ).join('')
   }
 
+  /** colorVarはCSS変数の名前（例: '--ok'） */
+  function showResult(el, colorVar, message) {
+    el.textContent = message
+    el.style.color = `var(${colorVar})`
+  }
+
   async function testOllamaConnection(event) {
     const btn = event.currentTarget
     const result = document.getElementById('ollamaTestResult')
     btn.disabled = true
-    result.textContent = '確認中...'
-    result.style.color = 'var(--text-dim)'
+    showResult(result, '--text-dim', '確認中...')
 
     try {
       const res = await fetch(`${API_BASE}?type=ollama_test`, {
@@ -936,16 +937,13 @@ OLLAMA_KV_CACHE_TYPE=q8_0</div>
       if (data.ok) {
         const modelNames = data.models?.map(m => m.name) || []
         const models = modelNames.join(', ') || 'なし'
-        result.textContent = `✅ 起動中 | 利用可能なモデル: ${models}`
-        result.style.color = 'var(--ok)'
+        showResult(result, '--ok', `✅ 起動中 | 利用可能なモデル: ${models}`)
         populateOllamaModelSelect(modelNames)
       } else {
-        result.textContent = `❌ ${data.error || '接続失敗'} — Step 2 を確認してください`
-        result.style.color = 'var(--error)'
+        showResult(result, '--error', `❌ ${data.error || '接続失敗'} — Step 2 を確認してください`)
       }
     } catch (e) {
-      result.textContent = '❌ プラグインAPIに接続できません — わんコメが起動しているか確認してください'
-      result.style.color = 'var(--error)'
+      showResult(result, '--error', '❌ プラグインAPIに接続できません — わんコメが起動しているか確認してください')
     } finally {
       btn.disabled = false
     }
@@ -1030,8 +1028,7 @@ OLLAMA_KV_CACHE_TYPE=q8_0</div>
       const json = await res.json()
       const result = document.getElementById('saveResult')
       if (json.response?.ok || json.ok) {
-        result.textContent = '✅ 保存しました'
-        result.style.color = 'var(--ok)'
+        showResult(result, '--ok', '✅ 保存しました')
         if (body.apiKey) {
           apiKeyEl.value = '（設定済み）'
         }
@@ -1039,8 +1036,7 @@ OLLAMA_KV_CACHE_TYPE=q8_0</div>
           googleApiKeyEl.value = '（設定済み）'
         }
       } else {
-        result.textContent = '❌ 保存に失敗しました'
-        result.style.color = 'var(--error)'
+        showResult(result, '--error', '❌ 保存に失敗しました')
       }
       setTimeout(() => { result.textContent = '' }, 3000)
     } catch (e) {
