@@ -10,6 +10,7 @@ const DEEPL_API_PATH      = '/v2/translate'
 const OLLAMA_HOST = 'localhost'
 const OLLAMA_PORT = 11434
 const OLLAMA_PATH = '/api/chat'
+const OLLAMA_TAGS_PATH = '/api/tags'
 const DEFAULT_OLLAMA_MODEL = 'translategemma:4b'
 const MAX_TRANSLATIONS = 50
 const MAX_ERRORS = 20
@@ -18,6 +19,7 @@ const QUEUE_CONCURRENCY = 2
 const REQUEST_TIMEOUT_MS = 30000
 const OLLAMA_TIMEOUT_MS       = 300000   // 通常翻訳: 5分
 const OLLAMA_FIRST_TIMEOUT_MS = 3600000  // 初回モデルロード: 1時間
+const OLLAMA_TEST_TIMEOUT_MS  = 5000     // 接続テスト: 5秒
 
 const LANG_NAME_FOR_PROMPT = {
   'JA':    'Japanese',
@@ -295,6 +297,41 @@ function callOllamaAPI(text, model, targetLang, sourceLang = 'OTHER', timeoutMs 
   })
 }
 
+/** Ollamaの接続テスト。失敗も結果として返すので、rejectはしない */
+function testOllamaConnection() {
+  return new Promise((resolve) => {
+    const finish = (result) => resolve({ code: 200, response: result })
+    const options = {
+      hostname: OLLAMA_HOST,
+      port: OLLAMA_PORT,
+      path: OLLAMA_TAGS_PATH,
+      timeout: OLLAMA_TEST_TIMEOUT_MS,
+    }
+
+    const req = http.get(options, (res) => {
+      let data = ''
+      res.on('data', (chunk) => { data += chunk })
+      res.on('end', () => {
+        if (res.statusCode !== 200) {
+          finish({ ok: false, error: `HTTP ${res.statusCode}` })
+          return
+        }
+        try {
+          const json = JSON.parse(data)
+          finish({ ok: true, models: json.models || [] })
+        } catch (e) {
+          finish({ ok: false, error: 'レスポンス解析エラー' })
+        }
+      })
+    })
+    req.on('error', (e) => finish({ ok: false, error: `接続失敗: ${e.message}` }))
+    req.on('timeout', () => {
+      req.destroy()
+      finish({ ok: false, error: 'タイムアウト' })
+    })
+  })
+}
+
 const ERROR_CATALOG = {
   API_KEY_EMPTY: {
     cause: 'APIキーが入力されていません',
@@ -361,6 +398,13 @@ function categorizeError(code) {
   }
 }
 
+/** 画面から取得と消去ができる一覧。キーはAPIで使う名前 */
+const STORE_LISTS = new Map([
+  ['translations', { storeKey: 'translations', logLabel: 'translations' }],
+  ['errors',       { storeKey: 'errors',       logLabel: 'errors' }],
+  ['debug',        { storeKey: 'debugLog',     logLabel: 'debug log' }],
+])
+
 /** storeの一覧の先頭に追加し、上限を超えた古いものを捨てる */
 function prependToStore(store, key, entry, maxLength) {
   const list = store.get(key) || []
@@ -380,6 +424,24 @@ function addTranslation(store, { id, name, lang, text, translated }) {
     status: 'ok',
   }
   prependToStore(store, 'translations', entry, MAX_TRANSLATIONS)
+}
+
+/** APIキー未設定のエラーがあれば取り除き、代わりに「解決済み」を先頭に置く */
+function resolveApiKeyErrors(store) {
+  const errors = store.get('errors') || []
+  const hadApiKeyError = errors.some((e) => e.code === 'API_KEY_EMPTY')
+  const filtered = errors.filter((e) => e.code !== 'API_KEY_EMPTY')
+  if (hadApiKeyError) {
+    filtered.unshift({
+      code: 'RESOLVED',
+      message: 'APIキーが設定されました',
+      cause: '解決済み',
+      solution: 'APIキーのエラーは解消されました',
+      link: null,
+      timestamp: new Date().toISOString(),
+    })
+  }
+  store.set('errors', filtered)
 }
 
 const plugin = {
@@ -577,44 +639,12 @@ const plugin = {
       case 'GET': {
         const type = req.params?.type
 
-        if (type === 'translations') {
-          return { code: 200, response: { translations: store.get('translations') || [] } }
-        }
-        if (type === 'errors') {
-          return { code: 200, response: { errors: store.get('errors') || [] } }
-        }
-        if (type === 'debug') {
-          return { code: 200, response: { debugLog: store.get('debugLog') || [] } }
+        const list = STORE_LISTS.get(type)
+        if (list) {
+          return { code: 200, response: { [list.storeKey]: store.get(list.storeKey) || [] } }
         }
         if (type === 'ollama_test') {
-          return new Promise((resolve) => {
-            const ollamaReq = http.get(
-              { hostname: OLLAMA_HOST, port: OLLAMA_PORT, path: '/api/tags', timeout: 5000 },
-              (res) => {
-                let data = ''
-                res.on('data', (chunk) => { data += chunk })
-                res.on('end', () => {
-                  if (res.statusCode === 200) {
-                    try {
-                      const json = JSON.parse(data)
-                      resolve({ code: 200, response: { ok: true, models: json.models || [] } })
-                    } catch (e) {
-                      resolve({ code: 200, response: { ok: false, error: 'レスポンス解析エラー' } })
-                    }
-                  } else {
-                    resolve({ code: 200, response: { ok: false, error: `HTTP ${res.statusCode}` } })
-                  }
-                })
-              }
-            )
-            ollamaReq.on('error', (e) => {
-              resolve({ code: 200, response: { ok: false, error: `接続失敗: ${e.message}` } })
-            })
-            ollamaReq.on('timeout', () => {
-              ollamaReq.destroy()
-              resolve({ code: 200, response: { ok: false, error: 'タイムアウト' } })
-            })
-          })
+          return testOllamaConnection()
         }
         if (type === 'settings') {
           return {
@@ -668,20 +698,7 @@ const plugin = {
         this._log('INFO', `settings updated: ${JSON.stringify(logBody)}`)
 
         if (body.apiKey) {
-          const errors = store.get('errors') || []
-          const hadApiKeyError = errors.some((e) => e.code === 'API_KEY_EMPTY')
-          const filtered = errors.filter((e) => e.code !== 'API_KEY_EMPTY')
-          if (hadApiKeyError) {
-            filtered.unshift({
-              code: 'RESOLVED',
-              message: 'APIキーが設定されました',
-              cause: '解決済み',
-              solution: 'APIキーのエラーは解消されました',
-              link: null,
-              timestamp: new Date().toISOString(),
-            })
-          }
-          store.set('errors', filtered)
+          resolveApiKeyErrors(store)
           this._stateVersion++
         }
 
@@ -689,23 +706,11 @@ const plugin = {
       }
 
       case 'DELETE': {
-        const target = req.params?.target
-        if (target === 'translations') {
-          store.set('translations', [])
+        const list = STORE_LISTS.get(req.params?.target)
+        if (list) {
+          store.set(list.storeKey, [])
           this._stateVersion++
-          this._log('INFO', 'translations cleared')
-          return { code: 200, response: { ok: true } }
-        }
-        if (target === 'errors') {
-          store.set('errors', [])
-          this._stateVersion++
-          this._log('INFO', 'errors cleared')
-          return { code: 200, response: { ok: true } }
-        }
-        if (target === 'debug') {
-          store.set('debugLog', [])
-          this._stateVersion++
-          this._log('INFO', 'debug log cleared')
+          this._log('INFO', `${list.logLabel} cleared`)
           return { code: 200, response: { ok: true } }
         }
         return { code: 400, response: { error: 'unknown target. use: translations | errors | debug' } }
