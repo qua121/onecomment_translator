@@ -128,7 +128,7 @@ Google Cloud Translation API は一定量（月500,000文字）の無料枠が�
 - 無料枠超過後は従量課金が発生します。利用量の管理はユーザーの責任です
 - このエンジンでの翻訳には [Google Cloud Translation](https://cloud.google.com/translate) を使用しています（powered by [Google 翻訳](https://translate.google.com)）
 
-> THIS SERVICE MAY CONTAIN TRANSLATIONS POWERED BY GOOGLE. GOOGLE DISCLAIMS ALL WARRANTIES RELATED TO THE TRANSLATIONS, EXPRESS OR IMPLIED, INCLUDING ANY WARRANTIES OF ACCURACY, RELIABILITY, AND ANY IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+> このサービスには、Google により提供される翻訳が含まれる場合があります。Google は、明示的か黙示的かを問わず、翻訳に関するすべての保証（精度、信頼性に関するあらゆる保証、および商品性、特定目的への適合性、第三者の権利の非侵害性に関するあらゆる黙示的保証を含みます）を放棄します。
 
 #### Ollama（ローカルLLM）を使用する場合
 
