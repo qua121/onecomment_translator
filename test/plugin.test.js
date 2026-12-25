@@ -1,0 +1,76 @@
+'use strict'
+
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+
+/**
+ * plugin.js はわんコメ向けに plugin オブジェクトだけを公開しているため、
+ * ソースを読み込んで内部関数を取り出す。配布物にテスト用の export を足さずに済む。
+ */
+function loadInternals() {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'plugin.js'), 'utf8')
+  const mod = { exports: {} }
+  const load = new Function(
+    'require', 'module', 'exports',
+    `${source}\nreturn { detectLang, shouldSkip, cleanLLMOutput }`
+  )
+  return load(require, mod, mod.exports)
+}
+
+const { detectLang, shouldSkip, cleanLLMOutput } = loadInternals()
+
+function testTable(title, fn, cases) {
+  for (const [input, expected] of cases) {
+    test(`${title}: ${JSON.stringify(input)}`, () => {
+      assert.equal(fn(input), expected)
+    })
+  }
+}
+
+testTable('言語判定', detectLang, [
+  ['了解です', 'JA'],
+  ['アニメ best', 'JA'],
+  ['안녕하세요', 'KO'],
+  ['ㅋㅋㅋ', 'KO'],
+  ['你好世界', 'ZH'],
+  ['Hello world', 'OTHER'],
+  ['hola', 'OTHER'],
+  // 日本語が少し混ざっただけの英語は、英語として扱う
+  ['hello は', 'OTHER'],
+  ['I love アニメ so much', 'OTHER'],
+  // 文字を含まない
+  ['👍👍', 'OTHER'],
+])
+
+testTable('翻訳しないコメント', shouldSkip, [
+  ['👍👍', true],
+  ['8888', true],
+  ['!?', true],
+  ['https://example.com/abc', true],
+  ['@bob', true],
+  ['#tag', true],
+  ['Hello world', false],
+  ['@bob hi there', false],
+  ['안녕하세요', false],
+])
+
+testTable('訳文の整形', cleanLLMOutput, [
+  // 余計なものがない訳文は変えない
+  ['こんにちは', 'こんにちは'],
+  ['  こんにちは\n', 'こんにちは'],
+  // モデルが付け足す文字列を取り除く
+  ['こんにちは<|im_end|>', 'こんにちは'],
+  ['こんにちは\nuser hello', 'こんにちは'],
+  ['こんにちは（注：挨拶）', 'こんにちは'],
+  ['こんにちは (Note: greeting)', 'こんにちは'],
+  ['こんにちは Wait, maybe', 'こんにちは'],
+  ['翻訳: こんにちは', 'こんにちは'],
+  ['Here is the translation: Hello', 'Hello'],
+  ['「こんにちは」', 'こんにちは'],
+  ['"こんにちは"', 'こんにちは'],
+  ['<think></think>\nこんにちは', 'こんにちは'],
+  // 整形で空になる応答は、元の応答を返す
+  ['翻訳:', '翻訳:'],
+])
