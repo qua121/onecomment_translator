@@ -37,6 +37,7 @@ const SOURCE_LANG_FOR_PROMPT = {
   'OTHER': { name: 'English',  code: 'EN' }, // OTHERは英語として扱う（最頻ケース）
 }
 
+/** 言語判定に使う文字の範囲。detectLangはこの並び順で判定する */
 const LANG_PATTERNS = {
   JA: /[\u3040-\u309F\u30A0-\u30FF]/g,
   KO: /[\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F]/g,
@@ -53,14 +54,10 @@ function detectLang(text) {
   // shouldSkipを通過しても絵文字のみ等でlettersが0になるケースへの防御
   if (letters === 0) return 'OTHER'
 
-  const jaCount = (text.match(LANG_PATTERNS.JA) || []).length
-  if (jaCount >= SCRIPT_MIN_COUNT && jaCount / letters >= SCRIPT_RATIO_THRESHOLD) return 'JA'
-
-  const koCount = (text.match(LANG_PATTERNS.KO) || []).length
-  if (koCount >= SCRIPT_MIN_COUNT && koCount / letters >= SCRIPT_RATIO_THRESHOLD) return 'KO'
-
-  const zhCount = (text.match(LANG_PATTERNS.ZH) || []).length
-  if (zhCount >= SCRIPT_MIN_COUNT && zhCount / letters >= SCRIPT_RATIO_THRESHOLD) return 'ZH'
+  for (const [lang, pattern] of Object.entries(LANG_PATTERNS)) {
+    const count = (text.match(pattern) || []).length
+    if (count >= SCRIPT_MIN_COUNT && count / letters >= SCRIPT_RATIO_THRESHOLD) return lang
+  }
 
   return 'OTHER'
 }
