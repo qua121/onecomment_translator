@@ -360,6 +360,27 @@ function categorizeError(code) {
   }
 }
 
+/** storeの一覧の先頭に追加し、上限を超えた古いものを捨てる */
+function prependToStore(store, key, entry, maxLength) {
+  const list = store.get(key) || []
+  list.unshift(entry)
+  if (list.length > maxLength) list.length = maxLength
+  store.set(key, list)
+}
+
+function addTranslation(store, { id, name, lang, text, translated }) {
+  const entry = {
+    id,
+    name,
+    lang,
+    original: text,
+    translated,
+    timestamp: new Date().toISOString(),
+    status: 'ok',
+  }
+  prependToStore(store, 'translations', entry, MAX_TRANSLATIONS)
+}
+
 const plugin = {
   name: 'コメント翻訳',
   uid: PLUGIN_UID,
@@ -473,14 +494,7 @@ const plugin = {
     const cached = this._translationCache?.get(text)
     if (cached) {
       this._log('INFO', `cache hit: "${text.slice(0, 20)}"`)
-      const entry = {
-        id, name, lang, original: text, translated: cached,
-        timestamp: new Date().toISOString(), status: 'ok',
-      }
-      const list = store.get('translations') || []
-      list.unshift(entry)
-      if (list.length > MAX_TRANSLATIONS) list.length = MAX_TRANSLATIONS
-      store.set('translations', list)
+      addTranslation(store, { id, name, lang, text, translated: cached })
       this._stateVersion++
       return
     }
@@ -521,22 +535,8 @@ const plugin = {
       this._log('INFO', `ok: "${text.slice(0, 20)}" → "${translated.slice(0, 20)}"`)
       if (this._translationCache) this._translationCache.set(text, translated)
 
-      const entry = {
-        id,
-        name,
-        lang,
-        original: text,
-        translated,
-        timestamp: new Date().toISOString(),
-        status: 'ok',
-      }
-
-      const list = store.get('translations') || []
-      list.unshift(entry)
-      if (list.length > MAX_TRANSLATIONS) list.length = MAX_TRANSLATIONS
-      store.set('translations', list)
+      addTranslation(store, { id, name, lang, text, translated })
       this._stateVersion++
-
     } catch (err) {
       if (err?.code === 'CANCELLED') return
       const code = err?.code ?? 'UNKNOWN'
@@ -546,15 +546,10 @@ const plugin = {
   },
 
   _log(level, message) {
-    if (!this._store) {
-      console.info(`[${level}] ${message}`)
-      return
+    if (this._store) {
+      const entry = { level, message, timestamp: new Date().toISOString() }
+      prependToStore(this._store, 'debugLog', entry, MAX_DEBUG)
     }
-    const entry = { level, message, timestamp: new Date().toISOString() }
-    const list = this._store.get('debugLog') || []
-    list.unshift(entry)
-    if (list.length > MAX_DEBUG) list.length = MAX_DEBUG
-    this._store.set('debugLog', list)
     console.info(`[${level}] ${message}`)
   },
 
@@ -569,10 +564,7 @@ const plugin = {
       link: info.link,
       timestamp: new Date().toISOString(),
     }
-    const list = this._store.get('errors') || []
-    list.unshift(entry)
-    if (list.length > MAX_ERRORS) list.length = MAX_ERRORS
-    this._store.set('errors', list)
+    prependToStore(this._store, 'errors', entry, MAX_ERRORS)
     this._stateVersion++
     this._log('ERROR', `[${code}] ${message}`)
   },
