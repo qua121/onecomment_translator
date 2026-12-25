@@ -92,6 +92,21 @@ testTable('訳文の整形', cleanLLMOutput, [
   ['「こんにちは」', 'こんにちは'],
   ['"こんにちは"', 'こんにちは'],
   ['<think></think>\nこんにちは', 'こんにちは'],
+  ['こんにちは<|im_end|><|im_start|>user\nhello', 'こんにちは'],
+  ['こんにちはuser\nhello', 'こんにちは'],
+  ['こんにちは! 😀 Let me check', 'こんにちは! 😀'],
+  ['Hello\nUser: hi', 'Hello'],
+  ['Hello<|im_end|>\n<|im_start|>user\nhi', 'Hello'],
+  ['Hello!\n\nWait, the user said hello', 'Hello!'],
+  // 訳文の一部である英語は残す
+  ['The system is down', 'The system is down'],
+  ['Every user can join', 'Every user can join'],
+  ['System is down', 'System is down'],
+  ['That was great, I think', 'That was great, I think'],
+  ["Thanks! I'll come again", "Thanks! I'll come again"],
+  ['Oh! Wait, what?', 'Oh! Wait, what?'],
+  ['Please let me know', 'Please let me know'],
+  ['このゲームの system は最高', 'このゲームの system は最高'],
   // 整形で空になる応答は、元の応答を返す
   ['翻訳:', '翻訳:'],
 ])

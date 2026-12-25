@@ -219,19 +219,31 @@ function callDeepLAPI(text, apiKey, targetLang = 'JA') {
   })
 }
 
+/**
+ * 訳文の後ろに続く、次の発言のロール名。普通の英単語でもあるため、
+ * 行頭にあるか、日本語などの直後で改行を伴うときだけロール名とみなす
+ */
+const LEAKED_ROLE = /(?:\n\s*(?:(?:user|assistant|system)\b|(?:User|Assistant|System)\s*[:：])|(?<=[\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF][^A-Za-z\n]*)(?:user|assistant|system)\s*\n)[\s\S]*$/
+
+/**
+ * 訳文の後ろに続く、モデルの独り言。英語の訳文にも現れる言い回しのため、
+ * 行頭にあるか、日本語などの訳文の後ろにあるときだけ独り言とみなす
+ */
+const LEAKED_THOUGHT = /(?:\n\s*|(?<=[\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF][^A-Za-z\n]*))(?:Wait,|Okay,|Let me\b|Actually,|I'll\b|I think\b|Looking at\b|So I\b)[\s\S]*$/i
+
 function cleanLLMOutput(text) {
   const cleaned = text
     // LLM制御トークン除去（Qwen, Gemma, Llama等）
-    .replace(/<\|[^|]*\|>/g, '')
+    .replace(/<\|[^|]*\|>/g, '\n')
     .replace(/<\/?(?:think|im_start|im_end|endoftext|pad|s|\/s)\b[^>]*>/gi, '')
     // thinkingブロックの中身ごと除去
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
     // チャットロールラベル以降を切り捨て（user/assistant/systemの再出現）
-    .replace(/\b(?:user|assistant|system)\s+[\s\S]*$/i, '')
+    .replace(LEAKED_ROLE, '')
     // 注釈・補足説明を除去（「（注：...）」「(Note: ...)」「※...」等）
     .replace(/\s*[（(]\s*(?:注|Note|注釈|補足|Note:|注：)[\s\S]*$/i, '')
     // 「Wait,」「Okay,」「Let me」等の思考フレーズ以降を切り捨て
-    .replace(/\s*(?:Wait,|Okay,|Let me|Actually,|I'll|I think|Looking at|So I)[\s\S]*$/i, '')
+    .replace(LEAKED_THOUGHT, '')
     // ラベルプレフィックス除去
     .replace(/^(?:translation|翻訳|訳|output|result|here is|here's)[^:：]*[:：]\s*/i, '')
     // 引用符除去
