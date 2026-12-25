@@ -225,7 +225,7 @@ function cleanLLMOutput(text) {
   return cleaned || text.trim()
 }
 
-function callOllamaAPI(text, model, targetLang, sourceLang = 'OTHER', timeoutMs = OLLAMA_TIMEOUT_MS) {
+function buildOllamaSystemPrompt(model, targetLang, sourceLang) {
   const targetName = LANG_NAME_FOR_PROMPT[targetLang] || targetLang
   const targetCode = targetLang.split('-')[0] // 'EN-US' → 'EN'
 
@@ -246,12 +246,15 @@ function callOllamaAPI(text, model, targetLang, sourceLang = 'OTHER', timeoutMs 
   if (isQwen) {
     systemPrompt = '/no_think\n' + systemPrompt
   }
+  return systemPrompt
+}
 
+function callOllamaAPI(text, model, targetLang, sourceLang = 'OTHER', timeoutMs = OLLAMA_TIMEOUT_MS) {
   const body = JSON.stringify({
     model,
     stream: false,
     messages: [
-      { role: 'system', content: systemPrompt },
+      { role: 'system', content: buildOllamaSystemPrompt(model, targetLang, sourceLang) },
       { role: 'user',   content: text },
     ],
   })
