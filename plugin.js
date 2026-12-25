@@ -10,6 +10,7 @@ const DEEPL_API_PATH      = '/v2/translate'
 const OLLAMA_HOST = 'localhost'
 const OLLAMA_PORT = 11434
 const OLLAMA_PATH = '/api/chat'
+const DEFAULT_OLLAMA_MODEL = 'translategemma:4b'
 const MAX_TRANSLATIONS = 50
 const MAX_ERRORS = 20
 const MAX_DEBUG = 100
@@ -393,7 +394,7 @@ const plugin = {
     apiKey: '',
     engine: 'deepl',
     targetLang: 'JA',
-    ollamaModel: 'translategemma:4b',
+    ollamaModel: DEFAULT_OLLAMA_MODEL,
     translations: [],
     errors: [],
     debugLog: [],
@@ -502,7 +503,7 @@ const plugin = {
     try {
       let translated
       if (engine === 'ollama') {
-        const model = store.get('ollamaModel') || 'translategemma:4b'
+        const model = store.get('ollamaModel') || DEFAULT_OLLAMA_MODEL
         const isFirst = this._ollamaFirstRequest
         this._ollamaFirstRequest = false
         const timeout = isFirst ? OLLAMA_FIRST_TIMEOUT_MS : OLLAMA_TIMEOUT_MS
@@ -511,16 +512,15 @@ const plugin = {
         } else {
           this._log('INFO', `ollama (${model}): "${text.slice(0, 20)}"`)
         }
+        const translate = () => this._ollamaQueue.add(() =>
+          callOllamaAPI(text, model, targetLang, lang, timeout)
+        )
         try {
-          translated = await this._ollamaQueue.add(() =>
-            callOllamaAPI(text, model, targetLang, lang, timeout)
-          )
+          translated = await translate()
         } catch (retryErr) {
           if (retryErr?.code === 'OLLAMA_EMPTY') {
             this._log('INFO', `ollama empty response, retrying: "${text.slice(0, 20)}"`)
-            translated = await this._ollamaQueue.add(() =>
-              callOllamaAPI(text, model, targetLang, lang, timeout)
-            )
+            translated = await translate()
           } else {
             throw retryErr
           }
@@ -623,7 +623,7 @@ const plugin = {
               apiKeySet: !!store.get('apiKey'),
               engine: store.get('engine'),
               targetLang: store.get('targetLang'),
-              ollamaModel: store.get('ollamaModel') || 'translategemma:4b',
+              ollamaModel: store.get('ollamaModel') || DEFAULT_OLLAMA_MODEL,
             },
           }
         }
