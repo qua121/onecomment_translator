@@ -172,7 +172,9 @@ class AsyncQueue {
     while (this.running < this.concurrency && this.queue.length > 0) {
       const { task, resolve, reject } = this.queue.shift()
       this.running++
-      task()
+      // task がその場で例外を投げても、実行中の件数が必ず戻るようにする
+      Promise.resolve()
+        .then(task)
         .then(resolve)
         .catch(reject)
         .finally(() => {
@@ -626,6 +628,15 @@ function resolveApiKeyErrors(store) {
   store.set('errors', filtered)
 }
 
+/** 保存すると翻訳が止まる値(文字列以外、対応していない翻訳先)を持つ項目の名前を返す */
+function findInvalidSetting(body) {
+  for (const key of ['apiKey', 'googleApiKey', 'engine', 'targetLang', 'ollamaModel']) {
+    if (body[key] !== undefined && typeof body[key] !== 'string') return key
+  }
+  if (body.targetLang !== undefined && !Object.hasOwn(LANG_NAME_FOR_PROMPT, body.targetLang)) return 'targetLang'
+  return null
+}
+
 const plugin = {
   name: 'コメント翻訳',
   uid: PLUGIN_UID,
@@ -742,7 +753,10 @@ const plugin = {
       return
     }
 
-    const cached = this._translationCache?.get(text)
+    const model = store.get('ollamaModel') || DEFAULT_OLLAMA_MODEL
+    // 設定を変えた後に、前の設定で頼んだ訳が届くことがあるため、設定もキーに含める
+    const cacheKey = JSON.stringify([engine, targetLang, engine === 'ollama' ? model : '', text])
+    const cached = this._translationCache?.get(cacheKey)
     if (cached) {
       this._log('INFO', `cache hit: "${text.slice(0, 20)}"`)
       addTranslation(store, { id, name, lang, engine, text, translated: cached })
@@ -753,7 +767,6 @@ const plugin = {
     try {
       let translated
       if (engine === 'ollama') {
-        const model = store.get('ollamaModel') || DEFAULT_OLLAMA_MODEL
         const isFirst = this._ollamaFirstRequest
         this._ollamaFirstRequest = false
         const timeout = isFirst ? OLLAMA_FIRST_TIMEOUT_MS : OLLAMA_TIMEOUT_MS
@@ -788,13 +801,15 @@ const plugin = {
         )
       }
 
+      if (this._store !== store) return // 待っている間にプラグインが終了した
+
       this._log('INFO', `ok: "${text.slice(0, 20)}" → "${translated.slice(0, 20)}"`)
-      if (this._translationCache) this._translationCache.set(text, translated)
+      if (this._translationCache) this._translationCache.set(cacheKey, translated)
 
       addTranslation(store, { id, name, lang, engine, text, translated })
       this._stateVersion++
     } catch (err) {
-      if (err?.code === 'CANCELLED') return
+      if (err?.code === 'CANCELLED' || this._store !== store) return
       const code = err?.code ?? 'UNKNOWN'
       const info = categorizeError(code)
       this._pushError(code, `${info.cause} — "${text.slice(0, 20)}" [raw: ${err?.message ?? JSON.stringify(err)}]`)
@@ -872,6 +887,9 @@ const plugin = {
 
       case 'POST': {
         const body = req.body || {}
+        const invalid = findInvalidSetting(body)
+        if (invalid) return { code: 400, response: { error: `invalid value: ${invalid}` } }
+
         if (body.apiKey !== undefined) {
           store.set('apiKey', body.apiKey)
           this._commentStructureLogged = false
