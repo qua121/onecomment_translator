@@ -304,12 +304,16 @@ const LEAKED_ROLE = /(?:\n\s*(?:(?:user|assistant|system)\b|(?:User|Assistant|Sy
 const LEAKED_THOUGHT = /(?:\n\s*|(?<=[\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF][^A-Za-z\n]*))(?:Wait,|Okay,|Let me\b|Actually,|I'll\b|I think\b|Looking at\b|So I\b)[\s\S]*$/i
 
 function cleanLLMOutput(text) {
-  const cleaned = text
+  // 思考過程を中身ごと除去する。タグだけを消す後段の処理より先に行うこと。
+  // 開始タグなし（</think> のみ）や、閉じずに途切れた応答にも対応する
+  const answer = text
+    .replace(/^[\s\S]*<\/think>/i, '')
+    .replace(/<think>[\s\S]*$/i, '')
+
+  const cleaned = answer
     // LLM制御トークン除去（Qwen, Gemma, Llama等）
     .replace(/<\|[^|]*\|>/g, '\n')
     .replace(/<\/?(?:think|im_start|im_end|endoftext|pad|s|\/s)\b[^>]*>/gi, '')
-    // thinkingブロックの中身ごと除去
-    .replace(/<think>[\s\S]*?<\/think>/gi, '')
     // チャットロールラベル以降を切り捨て（user/assistant/systemの再出現）
     .replace(LEAKED_ROLE, '')
     // 注釈・補足説明を除去（「（注：...）」「(Note: ...)」「※...」等）
@@ -322,7 +326,7 @@ function cleanLLMOutput(text) {
     .replace(/^["'`「」『』]+|["'`「」『』]+$/g, '')
     .trim()
   // 後処理で空になった場合は元テキストを返す（ラベルだけ返す異常応答への対処）
-  return cleaned || text.trim()
+  return cleaned || answer.trim()
 }
 
 function buildOllamaSystemPrompt(model, targetLang, sourceLang) {
@@ -381,7 +385,9 @@ function callOllamaAPI(text, model, targetLang, sourceLang = 'OTHER', timeoutMs 
             const json = JSON.parse(data)
             const raw = json.message?.content
             if (!raw) return reject({ code: 'OLLAMA_EMPTY', message: 'Empty response from Ollama' })
-            resolve(cleanLLMOutput(raw))
+            const translated = cleanLLMOutput(raw)
+            if (!translated) return reject({ code: 'OLLAMA_EMPTY', message: 'No translation in Ollama response' })
+            resolve(translated)
           } catch (e) {
             reject({ code: 'PARSE_ERROR', message: e.message })
           }
