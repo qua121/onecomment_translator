@@ -379,7 +379,41 @@ function cleanLLMOutput(text) {
   return unwrapQuotes(cleaned) || answer.trim()
 }
 
-function buildOllamaMessages(text, model, targetLang, sourceLang) {
+/**
+ * 韓国の配信でよく使う略語や俗語と、その標準的な言い方。小さなモデルは意味を知らないことが多い。
+ * 別の意味でも使う語(「업」「나락」など)は入れない。長い語を先に置く
+ */
+const KO_CHAT_SLANG = [
+  ['노방종', '방송 종료 없이 계속 방송'],
+  ['방종', '방송 종료'],
+  ['뱅온', '방송 시작'],
+  ['팬갑', '팬클럽 가입'],
+  ['별풍선', '스타벌룬'],
+  ['별풍', '스타벌룬'],
+  ['비제이', '스트리머'],
+  ['먹방', '먹는 방송'],
+  ['즐찾', '즐겨찾기'],
+  ['눈팅', '채팅 없이 시청'],
+  ['뉴비', '초보자'],
+  ['억까', '억지 비난'],
+  ['꿀잼', '정말 재미있다'],
+  ['강퇴', '강제 퇴장'],
+  ['팩폭', '뼈아픈 사실 지적'],
+  ['먹튀', '돈만 받고 도망'],
+]
+/** 子音だけの略語。「ㅇㅈㄹ」の一部を「ㅇㅈ」と間違えないよう、子音の並び全体が一致するときだけ置き換える */
+const KO_CHAT_INITIALS = {
+  ㅇㅈ: '인정', ㅇㅈㅇㅈ: '인정 인정', ㅇㅈㄹ: '이 지랄', ㄹㅇ: '진짜', ㅎㅇ: '안녕',
+  ㄱㄱ: '가자', ㄱㅅ: '감사', ㅈㅅ: '죄송', ㅊㅋ: '축하', ㅁㅊ: '미친', ㄴㄴ: '아니', ㅇㅋ: '오케이', ㅅㄱ: '수고',
+}
+
+function expandKoreanSlang(text) {
+  const expanded = text.replace(/[ㄱ-ㅎ]+/g, (run) => (Object.hasOwn(KO_CHAT_INITIALS, run) ? KO_CHAT_INITIALS[run] : run))
+  return KO_CHAT_SLANG.reduce((result, [slang, standard]) => result.replaceAll(slang, standard), expanded)
+}
+
+function buildOllamaMessages(comment, model, targetLang, sourceLang) {
+  const text = sourceLang === 'KO' ? expandKoreanSlang(comment) : comment
   const targetName = LANG_NAME_FOR_PROMPT[targetLang] || targetLang
   const targetCode = targetLang.split('-')[0] // 'EN-US' → 'EN'
   const modelLower = model.toLowerCase()

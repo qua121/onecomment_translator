@@ -229,6 +229,14 @@ describe('Ollama', () => {
     assert.match(JSON.parse(requests[1].body).messages[0].content, /^\/no_think\nYou are a translator\./)
   })
 
+  test('韓国語の俗語は Ollama に渡す文でだけ直し、履歴には元のコメントを残す', async () => {
+    startOllama()
+    await comment('방종이냐')
+    assert.match(JSON.parse(requests[0].body).messages[0].content, /방송 종료이냐$/)
+    await reply(0, 200, ollama('配信終了なの'))
+    assert.equal(state.translations[0].original, '방종이냐')
+  })
+
   test('空の応答は1回だけ送り直す', async () => {
     startOllama()
     await comment('Hello world')

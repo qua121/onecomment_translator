@@ -14,12 +14,12 @@ function loadInternals() {
   const mod = { exports: {} }
   const load = new Function(
     'require', 'module', 'exports',
-    `${source}\nreturn { detectLang, shouldSkip, cleanLLMOutput }`
+    `${source}\nreturn { detectLang, shouldSkip, cleanLLMOutput, expandKoreanSlang }`
   )
   return load(require, mod, mod.exports)
 }
 
-const { detectLang, shouldSkip, cleanLLMOutput } = loadInternals()
+const { detectLang, shouldSkip, cleanLLMOutput, expandKoreanSlang } = loadInternals()
 
 function testTable(title, fn, cases) {
   for (const [input, expected] of cases) {
@@ -163,4 +163,14 @@ testTable('訳文の整形', cleanLLMOutput, [
   ['『「こんにちは」』', 'こんにちは'],
   // 整形で空になる応答は、元の応答を返す
   ['翻訳:', '翻訳:'],
+])
+
+testTable('韓国の配信の俗語を標準の言い方に直す', expandKoreanSlang, [
+  ['방종이냐', '방송 종료이냐'],
+  ['오늘 노방종', '오늘 방송 종료 없이 계속 방송'],
+  ['낭만은 ㅇㅈ', '낭만은 인정'],
+  ['ㅇㅈㄹ', '이 지랄'],
+  // 一覧にない子音の並びと、ふつうの韓国語は変えない
+  ['ㅇㅈㅋㅋ', 'ㅇㅈㅋㅋ'],
+  ['ㅋㅋㅋ 안녕하세요', 'ㅋㅋㅋ 안녕하세요'],
 ])
