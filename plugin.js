@@ -820,6 +820,7 @@ const plugin = {
     if (this._store) {
       const entry = { level, message, timestamp: new Date().toISOString() }
       prependToStore(this._store, 'debugLog', entry, MAX_DEBUG)
+      this._stateVersion++ // デバッグタブにも新しいログを届ける
     }
     console.info(`[${level}] ${message}`)
   },
