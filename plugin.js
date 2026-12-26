@@ -353,38 +353,43 @@ function cleanLLMOutput(text) {
   return cleaned || answer.trim()
 }
 
-function buildOllamaSystemPrompt(model, targetLang, sourceLang) {
+function buildOllamaMessages(text, model, targetLang, sourceLang) {
   const targetName = LANG_NAME_FOR_PROMPT[targetLang] || targetLang
   const targetCode = targetLang.split('-')[0] // 'EN-US' → 'EN'
-
   const modelLower = model.toLowerCase()
-  const isTranslateGemma = modelLower.startsWith('translategemma') && sourceLang !== 'OTHER'
-  const isQwen = modelLower.startsWith('qwen')
-  let systemPrompt
-  if (isTranslateGemma) {
+
+  // TranslateGemma は公式の形(1つの発言に指示、空行2つ、本文)で渡す。
+  // 指示が足りないと、訳さずに韓国語で返事をしたり、解説を書いたりする。
+  // https://ollama.com/library/translategemma
+  // 言語を特定できない OTHER には使わない
+  if (modelLower.startsWith('translategemma') && sourceLang !== 'OTHER') {
     const src = SOURCE_LANG_FOR_PROMPT[sourceLang]
-    systemPrompt =
-      `You are a professional ${src.name} (${src.code}) to ${targetName} (${targetCode}) translator.`
-  } else {
-    systemPrompt =
-      `You are a translator. Translate the user's message to ${targetName}. ` +
-      'Output ONLY the translated text. No explanations, no notes, no labels, no quotation marks, no parenthetical comments.'
+    return [{
+      role: 'user',
+      content:
+        `You are a professional ${src.name} (${src.code.toLowerCase()}) to ${targetName} (${targetCode.toLowerCase()}) translator. ` +
+        `Your goal is to accurately convey the meaning and nuances of the original ${src.name} text ` +
+        `while adhering to ${targetName} grammar, vocabulary, and cultural sensitivities.\n` +
+        `Produce only the ${targetName} translation, without any additional explanations or commentary. ` +
+        `Please translate the following ${src.name} text into ${targetName}:\n\n\n${text}`,
+    }]
   }
-  // Qwen3系のthinking（推論）モードを無効化
-  if (isQwen) {
-    systemPrompt = '/no_think\n' + systemPrompt
-  }
-  return systemPrompt
+
+  const systemPrompt =
+    `You are a translator. Translate the user's message to ${targetName}. ` +
+    'Output ONLY the translated text. No explanations, no notes, no labels, no quotation marks, no parenthetical comments.'
+  return [
+    // Qwen3系のthinking（推論）モードを無効化
+    { role: 'system', content: modelLower.startsWith('qwen') ? '/no_think\n' + systemPrompt : systemPrompt },
+    { role: 'user', content: text },
+  ]
 }
 
 function callOllamaAPI(text, model, targetLang, sourceLang = 'OTHER', timeoutMs = OLLAMA_TIMEOUT_MS) {
   const body = JSON.stringify({
     model,
     stream: false,
-    messages: [
-      { role: 'system', content: buildOllamaSystemPrompt(model, targetLang, sourceLang) },
-      { role: 'user',   content: text },
-    ],
+    messages: buildOllamaMessages(text, model, targetLang, sourceLang),
   })
 
   return new Promise((resolve, reject) => {

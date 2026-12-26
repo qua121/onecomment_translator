@@ -213,11 +213,15 @@ describe('Ollama', () => {
     assert.equal(requests[1].timeoutMs, 300000)
   })
 
-  test('モデルと言語によるシステムプロンプトの違い', async () => {
+  test('モデルと言語による指示文の違い', async () => {
     startOllama({ targetLang: 'EN-US' })
     await comment('こんにちは')
-    assert.equal(JSON.parse(requests[0].body).messages[0].content,
-      'You are a professional Japanese (JA) to English (EN) translator.')
+    const { messages } = JSON.parse(requests[0].body)
+    assert.equal(messages.length, 1)
+    assert.equal(messages[0].role, 'user')
+    assert.match(messages[0].content, /^You are a professional Japanese \(ja\) to English \(en\) translator\./)
+    assert.match(messages[0].content, /Produce only the English translation/)
+    assert.match(messages[0].content, /into English:\n\n\nこんにちは$/)
     await reply(0, 200, ollama('Hello'))
 
     state.ollamaModel = 'Qwen3:8b'
