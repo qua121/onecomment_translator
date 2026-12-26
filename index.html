@@ -149,6 +149,28 @@
     }
     .panel.active { display: block; }
 
+    .key-notice {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+      padding: 10px 12px;
+      background: var(--bg3);
+      border: 1px solid var(--accent);
+      border-radius: 8px;
+    }
+    .key-notice[hidden] { display: none; }
+    .key-notice button {
+      flex-shrink: 0;
+      padding: 6px 12px;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
     .translation-list {
       display: flex;
       flex-direction: column;
@@ -544,6 +566,10 @@
 </div>
 
 <div class="panel active" id="panel-translations">
+  <div class="key-notice" id="keyNotice" role="status" hidden>
+    <span id="keyNoticeText"></span>
+    <button onclick="openSettings()">設定を開く</button>
+  </div>
   <div class="divider-row">
     <span class="section-label">翻訳履歴（最新50件）</span>
     <button class="btn-danger" onclick="clearData('translations')">クリア</button>
@@ -858,6 +884,14 @@ OLLAMA_KV_CACHE_TYPE=q8_0</div>
     if (scrollBtn) scrollBtn.style.display = el.scrollTop > 2 ? 'block' : 'none'
   }
 
+  /** APIキーが未設定で翻訳できないことを知らせる。設定すると消える */
+  function renderKeyNotice(missingKey) {
+    const name = missingKey === 'google' ? 'Google Cloud' : 'DeepL'
+    document.getElementById('keyNotice').hidden = !missingKey
+    document.getElementById('keyNoticeText').textContent =
+      missingKey ? `翻訳を始めるには、${name} の API キーを設定してください` : ''
+  }
+
   // スクロール時に「最新へ」ボタンの表示切り替え
   document.addEventListener('DOMContentLoaded', () => {
     const el = document.getElementById('translationList')
@@ -1048,6 +1082,7 @@ OLLAMA_KV_CACHE_TYPE=q8_0</div>
       const result = document.getElementById('saveResult')
       if (json.response?.ok || json.ok) {
         showResult(result, '--ok', '✅ 保存しました')
+        poll()
         if (body.apiKey) {
           showKeyState('apiKey', true)
         }
@@ -1097,6 +1132,7 @@ OLLAMA_KV_CACHE_TYPE=q8_0</div>
       }
 
       lastVersion = data.version ?? lastVersion
+      renderKeyNotice(data.missingKey)
       renderTranslations(data.translations || [])
       renderErrors(data.errors || [])
       renderDebug(data.debugLog || [])
