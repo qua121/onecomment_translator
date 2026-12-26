@@ -46,6 +46,16 @@ testTable('言語判定', detectLang, [
   ['配信楽', 'JA'],
   ['神対応', 'JA'],
   ['色々', 'JA'],
+  // 笑いの「w」が続く日本語
+  ['ちょｗｗｗｗｗｗｗｗｗ', 'JA'],
+  ['ねーよwwwwwwwwwwwwwwwwwwww', 'JA'],
+  ['店長ｗｗｗ', 'JA'],
+  ['犯罪w', 'JA'],
+  // 笑いではない「w」
+  ['wow that was great', 'OTHER'],
+  ['see www.example.com', 'OTHER'],
+  ['I watched 最高 yesterday ww', 'OTHER'],
+  ['你好世界www', 'ZH'],
   // 中国語は中国語のまま
   ['主播加油', 'ZH'],
   ['太可爱了', 'ZH'],
@@ -68,6 +78,11 @@ testTable('言語判定', detectLang, [
 testTable('翻訳しないコメント', shouldSkip, [
   ['👍👍', true],
   ['8888', true],
+  ['ｗｗｗｗ', true],
+  ['wwwwww', true],
+  ['ww!?', true],
+  ['wow', false],
+  ['w/ friends', false],
   ['!?', true],
   ['https://example.com/abc', true],
   ['@bob', true],

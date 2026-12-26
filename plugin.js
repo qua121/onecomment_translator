@@ -89,8 +89,16 @@ function isKanjiHeavyJapanese(text) {
   return count >= SCRIPT_MIN_COUNT && count / letters.length >= SCRIPT_RATIO_THRESHOLD
 }
 
-function detectLang(text) {
+/** 日本語の笑いの「w」。英単語の一部(wow、www.example.com)や、1文字だけの半角 w(w/ など)は含めない */
+const JA_LAUGH = /ｗ+|(?<![a-z0-9])w{2,}(?![a-z0-9.])|(?<=[\u3040-\u30FF\u3400-\u9FFF])w+(?![a-z0-9])/gi
+
+function detectLang(comment) {
+  const text = comment.replace(JA_LAUGH, '')
+  const laughs = text !== comment
   if (isKanjiHeavyJapanese(text)) return 'JA'
+  // 漢字だけの語に笑いが付いていれば、中国語ではなく日本語とみなす
+  if (laughs && /\p{Script=Han}/u.test(text) && !/[a-z]/i.test(text) &&
+    !ZH_ONLY_HANZI.test(text) && !text.match(LANG_PATTERNS.KO)) return 'JA'
 
   const letters = text.replace(/[\s\p{P}\p{S}\p{N}]/gu, '').length
   // shouldSkipを通過しても絵文字のみ等でlettersが0になるケースへの防御
@@ -126,6 +134,7 @@ function shouldSkip(text) {
     .replace(/[\u2600-\u27BF]/g, '')
     .replace(/@\S+/g, '')
     .replace(/#\S+/g, '')
+    .replace(JA_LAUGH, '')
     .trim()
   if (stripped.length <= 1) return true
   if (/^[0-9\s\p{P}\p{S}]+$/u.test(stripped)) return true
