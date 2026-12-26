@@ -13,6 +13,7 @@ const OLLAMA_HOST = 'localhost'
 const OLLAMA_PORT = 11434
 const OLLAMA_PATH = '/api/chat'
 const OLLAMA_TAGS_PATH = '/api/tags'
+const OLLAMA_GENERATE_PATH = '/api/generate'
 const DEFAULT_OLLAMA_MODEL = 'translategemma:4b'
 const MAX_TRANSLATIONS = 50
 const MAX_ERRORS = 20
@@ -412,6 +413,94 @@ function expandKoreanSlang(text) {
   return KO_CHAT_SLANG.reduce((result, [slang, standard]) => result.replaceAll(slang, standard), expanded)
 }
 
+/** 韓国の配信の俗語と、日本の配信での言い方。用語集を渡せるモデル(Hy-MT3)に使う。長い語を先に置く */
+const KO_JA_GLOSSARY = [
+  ['노방종', '配信を終わらせず続けること'],
+  ['방종', '配信終了'],
+  ['방셀', '配信中の自撮り'],
+  ['뱅온', '配信開始'],
+  ['팬갑', 'ファンクラブ加入'],
+  ['별풍선', 'スターバルーン'],
+  ['별풍', 'スターバルーン'],
+  ['비제이', '配信者'],
+  ['먹방', '食べる配信'],
+  ['숲지기', 'モデレーター'],
+  ['즐찾', 'お気に入り登録'],
+  ['눈팅', '見るだけ'],
+  ['뉴비', '初心者'],
+  ['억까', '言いがかり'],
+  ['쉴드', '擁護'],
+  ['꿀잼', 'めっちゃ面白い'],
+  ['강퇴', '追放'],
+  ['팩폭', '図星'],
+  ['먹튀', 'もらい逃げ'],
+  ['물소', '貢ぐ男'],
+  ['주작', 'やらせ'],
+  ['어그로', '煽り'],
+]
+/** 子音だけの略語。子音の並び全体が一致するときだけ使う */
+const KO_JA_INITIALS = {
+  ㅇㅈ: 'わかる', ㅇㅈㅇㅈ: 'わかるわかる', ㅇㅈㄹ: '何言ってんだ', ㄹㅇ: 'マジ', ㄷㄷ: 'やば', ㅎㅇ: 'やあ',
+  ㄱㄱ: '行こう', ㄱㅅ: 'ありがとう', ㅈㅅ: 'ごめん', ㅊㅋ: 'おめでとう', ㅁㅊ: 'やばい', ㄴㄴ: '違う', ㅇㅋ: 'オーケー', ㅅㄱ: 'お疲れ',
+}
+
+/** コメントに出てくる俗語だけを [原語, 訳語] で返す */
+function findGlossaryTerms(text) {
+  const terms = []
+  let rest = text
+  for (const [slang, japanese] of KO_JA_GLOSSARY) {
+    if (!rest.includes(slang)) continue
+    terms.push([slang, japanese])
+    rest = rest.replaceAll(slang, ' ') // 「별풍선」の中の「별풍」を重ねて数えない
+  }
+  for (const run of new Set(text.match(/[ㄱ-ㅎ]+/g))) {
+    if (Object.hasOwn(KO_JA_INITIALS, run)) terms.push([run, KO_JA_INITIALS[run]])
+  }
+  return terms
+}
+
+/** Hy-MT3 の公式の指示文。用語集もこの形で渡す。https://huggingface.co/tencent/Hy-MT3-1.8B */
+function buildHyMt3Prompt(comment, targetLang, sourceLang) {
+  const targetName = LANG_NAME_FOR_PROMPT[targetLang] || targetLang
+  const useGlossary = sourceLang === 'KO' && targetLang === 'JA'
+  const text = sourceLang === 'KO' && !useGlossary ? expandKoreanSlang(comment) : comment
+  const terms = useGlossary ? findGlossaryTerms(comment) : []
+  const glossary = terms.length
+    ? `Reference the following translations:\n${terms.map(([from, to]) => `${from} translates to ${to}`).join('\n')}\n\n`
+    : ''
+  return `${glossary}Translate the following text into ${targetName}. ` +
+    `Note that you should only output the translated result without any additional explanation:\n\n${text}`
+}
+
+// 配布元が推奨する設定。https://huggingface.co/tencent/Hy-MT3-1.8B
+const HY_MT3_OPTIONS = { temperature: 0.7, top_p: 0.6, top_k: 20, repeat_penalty: 1.05 }
+
+/** モデルに合わせた送り先と本文を作る */
+function buildOllamaRequest(text, model, targetLang, sourceLang) {
+  const modelLower = model.toLowerCase()
+  if (!modelLower.includes('hy-mt3')) {
+    return { path: OLLAMA_PATH, body: { model, stream: false, messages: buildOllamaMessages(text, model, targetLang, sourceLang) } }
+  }
+  const prompt = buildHyMt3Prompt(text, targetLang, sourceLang)
+  // 1.8B は、Hugging Face から入れると会話の型が壊れていて訳せない。型を使わず、公式の形をそのまま送る
+  if (modelLower.includes('1.8b')) {
+    return {
+      path: OLLAMA_GENERATE_PATH,
+      body: {
+        model,
+        stream: false,
+        raw: true,
+        prompt: `<｜hy_begin▁of▁sentence｜><｜hy_User｜>${prompt}<｜hy_Assistant｜>`,
+        options: HY_MT3_OPTIONS,
+      },
+    }
+  }
+  return {
+    path: OLLAMA_PATH,
+    body: { model, stream: false, messages: [{ role: 'user', content: prompt }], options: HY_MT3_OPTIONS },
+  }
+}
+
 function buildOllamaMessages(comment, model, targetLang, sourceLang) {
   const text = sourceLang === 'KO' ? expandKoreanSlang(comment) : comment
   const targetName = LANG_NAME_FOR_PROMPT[targetLang] || targetLang
@@ -446,17 +535,14 @@ function buildOllamaMessages(comment, model, targetLang, sourceLang) {
 }
 
 function callOllamaAPI(text, model, targetLang, sourceLang = 'OTHER', timeoutMs = OLLAMA_TIMEOUT_MS) {
-  const body = JSON.stringify({
-    model,
-    stream: false,
-    messages: buildOllamaMessages(text, model, targetLang, sourceLang),
-  })
+  const request = buildOllamaRequest(text, model, targetLang, sourceLang)
+  const body = JSON.stringify(request.body)
 
   return new Promise((resolve, reject) => {
     const options = {
       hostname: OLLAMA_HOST,
       port: OLLAMA_PORT,
-      path: OLLAMA_PATH,
+      path: request.path,
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -472,7 +558,7 @@ function callOllamaAPI(text, model, targetLang, sourceLang = 'OTHER', timeoutMs 
         if (statusCode === 200) {
           try {
             const json = JSON.parse(data)
-            const raw = json.message?.content
+            const raw = json.message?.content ?? json.response // /api/chat と /api/generate で場所が違う
             if (!raw) return reject({ code: 'OLLAMA_EMPTY', message: 'Empty response from Ollama' })
             const translated = cleanLLMOutput(raw)
             if (!translated) return reject({ code: 'OLLAMA_EMPTY', message: 'No translation in Ollama response' })

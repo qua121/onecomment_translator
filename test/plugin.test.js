@@ -14,12 +14,12 @@ function loadInternals() {
   const mod = { exports: {} }
   const load = new Function(
     'require', 'module', 'exports',
-    `${source}\nreturn { detectLang, shouldSkip, cleanLLMOutput, expandKoreanSlang }`
+    `${source}\nreturn { detectLang, shouldSkip, cleanLLMOutput, expandKoreanSlang, findGlossaryTerms }`
   )
   return load(require, mod, mod.exports)
 }
 
-const { detectLang, shouldSkip, cleanLLMOutput, expandKoreanSlang } = loadInternals()
+const { detectLang, shouldSkip, cleanLLMOutput, expandKoreanSlang, findGlossaryTerms } = loadInternals()
 
 function testTable(title, fn, cases) {
   for (const [input, expected] of cases) {
@@ -174,3 +174,9 @@ testTable('韓国の配信の俗語を標準の言い方に直す', expandKorean
   ['ㅇㅈㅋㅋ', 'ㅇㅈㅋㅋ'],
   ['ㅋㅋㅋ 안녕하세요', 'ㅋㅋㅋ 안녕하세요'],
 ])
+
+test('韓国語の用語集: コメントに出る語だけを、重ねずに選ぶ', () => {
+  assert.deepEqual(findGlossaryTerms('별풍선 감사 ㅇㅈ ㅇㅈ'), [['별풍선', 'スターバルーン'], ['ㅇㅈ', 'わかる']])
+  assert.deepEqual(findGlossaryTerms('노방종'), [['노방종', '配信を終わらせず続けること']])
+  assert.deepEqual(findGlossaryTerms('안녕하세요 ㅇㅈㅋㅋ'), [])
+})
