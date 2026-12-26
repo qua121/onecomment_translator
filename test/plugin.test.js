@@ -146,6 +146,21 @@ testTable('訳文の整形', cleanLLMOutput, [
   ['Oh! Wait, what?', 'Oh! Wait, what?'],
   ['Please let me know', 'Please let me know'],
   ['このゲームの system は最高', 'このゲームの system は最高'],
+  ['Here is the schedule, we start at 10:30', 'Here is the schedule, we start at 10:30'],
+  ["Here's the thing: I love this game", "Here's the thing: I love this game"],
+  ['翻訳機能すごい！配信は10:30から', '翻訳機能すごい！配信は10:30から'],
+  ['今日のゲーム（注目の新作）楽しみ', '今日のゲーム（注目の新作）楽しみ'],
+  ['I bought it (notebook PC) yesterday', 'I bought it (notebook PC) yesterday'],
+  ['He said "hello"', 'He said "hello"'],
+  ['「おはよう」と言ってた', '「おはよう」と言ってた'],
+  ['「おはよう」「こんばんは」', '「おはよう」「こんばんは」'],
+  // ラベルや引用符の、ほかの形
+  ['翻訳結果：こんにちは', 'こんにちは'],
+  ['日本語訳: 「こんにちは」', 'こんにちは'],
+  ['Japanese translation: こんにちは', 'こんにちは'],
+  ["Here's the Japanese translation of the message:\n\nこんにちは", 'こんにちは'],
+  ['Translation (Japanese): "こんにちは"', 'こんにちは'],
+  ['『「こんにちは」』', 'こんにちは'],
   // 整形で空になる応答は、元の応答を返す
   ['翻訳:', '翻訳:'],
 ])

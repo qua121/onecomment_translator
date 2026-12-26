@@ -335,6 +335,24 @@ const LEAKED_ROLE = /(?:\n\s*(?:(?:user|assistant|system)\b|(?:User|Assistant|Sy
  */
 const LEAKED_THOUGHT = /(?:\n\s*|(?<=[\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF][^A-Za-z\n]*))(?:Wait,|Okay,|Let me\b|Actually,|I'll\b|I think\b|Looking at\b|So I\b)[\s\S]*$/i
 
+/**
+ * 訳文の前に付くラベル(「翻訳:」「Here is the translation:」など)。
+ * 「Here is the schedule, ... 10:30」のような訳文を消さないよう、決まった形だけを対象にする
+ */
+const OUTPUT_LABEL = /^(?:(?:[a-z]+ )?translation(?: (?:in|into|to) [a-z]+)?(?: \([^)\n]*\))?|(?:日本語)?(?:翻訳|訳)(?:結果|文)?|output|result|here(?: is|['’]s) [^:：\n]{0,40}translation[^:：\n]{0,60})\s*[:：]\s*/i
+
+const QUOTE_PAIRS = [['"', '"'], ["'", "'"], ['`', '`'], ['“', '”'], ['「', '」'], ['『', '』']]
+
+/** 全体を囲む引用符だけを外す。「おはよう」と言ってた、のような文の一部は残す */
+function unwrapQuotes(text) {
+  for (const [open, close] of QUOTE_PAIRS) {
+    if (text.length < 2 || !text.startsWith(open) || !text.endsWith(close)) continue
+    const inner = text.slice(1, -1)
+    if (!inner.includes(open) && !inner.includes(close)) return unwrapQuotes(inner.trim())
+  }
+  return text
+}
+
 function cleanLLMOutput(text) {
   // 思考過程を中身ごと除去する。タグだけを消す後段の処理より先に行うこと。
   // 開始タグなし（</think> のみ）や、閉じずに途切れた応答にも対応する
@@ -349,16 +367,14 @@ function cleanLLMOutput(text) {
     // チャットロールラベル以降を切り捨て（user/assistant/systemの再出現）
     .replace(LEAKED_ROLE, '')
     // 注釈・補足説明を除去（「（注：...）」「(Note: ...)」「※...」等）
-    .replace(/\s*[（(]\s*(?:注|Note|注釈|補足|Note:|注：)[\s\S]*$/i, '')
+    .replace(/\s*[（(]\s*(?:注|注釈|補足|Note)\s*[:：][\s\S]*$/i, '')
     // 「Wait,」「Okay,」「Let me」等の思考フレーズ以降を切り捨て
     .replace(LEAKED_THOUGHT, '')
     // ラベルプレフィックス除去
-    .replace(/^(?:translation|翻訳|訳|output|result|here is|here's)[^:：]*[:：]\s*/i, '')
-    // 引用符除去
-    .replace(/^["'`「」『』]+|["'`「」『』]+$/g, '')
+    .replace(OUTPUT_LABEL, '')
     .trim()
   // 後処理で空になった場合は元テキストを返す（ラベルだけ返す異常応答への対処）
-  return cleaned || answer.trim()
+  return unwrapQuotes(cleaned) || answer.trim()
 }
 
 function buildOllamaMessages(text, model, targetLang, sourceLang) {
