@@ -396,6 +396,21 @@ describe('キャッシュと件数の上限', () => {
     assert.equal(requests.length, 6)
   })
 
+  for (const [name, before, body] of [
+    ['翻訳先', { apiKey: 'k:fx' }, { targetLang: 'KO' }],
+    ['エンジン', { apiKey: 'k:fx', googleApiKey: 'k' }, { engine: 'google' }],
+    ['モデル', { engine: 'ollama' }, { ollamaModel: 'qwen3:8b' }],
+  ]) {
+    test(`応答を待つ間に${name}を変えても、前の訳を使い回さない`, async () => {
+      start(before)
+      await comment('Hello world')
+      await plugin.request({ method: 'POST', body })
+      await reply(0, 200, before.engine === 'ollama' ? ollama('前の訳') : deepl('前の訳'))
+      await comment('Hello world')
+      assert.equal(requests.length, 2)
+    })
+  }
+
   test('キャッシュは100件までで、使われていないものから消える', async () => {
     startDeepL()
     for (let i = 0; i < 100; i++) {
@@ -511,6 +526,25 @@ describe('request', () => {
     assert.deepEqual(await plugin.request({ method: 'POST' }), { code: 200, response: { ok: true } })
   })
 
+  for (const body of [{ ollamaModel: 123 }, { targetLang: 1 }, { targetLang: 'XX' }, { targetLang: 'toString' }, { apiKey: null }]) {
+    test(`POST: 使えない値は保存しない ${JSON.stringify(body)}`, async () => {
+      start()
+      const before = structuredClone(state)
+      const { code } = await plugin.request({ method: 'POST', body: { engine: 'ollama', ...body } })
+      assert.equal(code, 400)
+      assert.deepEqual(state, before)
+    })
+  }
+
+  test('保存済みのモデル名が壊れていても、直せば翻訳が再開する', async () => {
+    startOllama({ ollamaModel: 123 })
+    await comment('Hello one')
+    assert.equal(state.errors.length, 1)
+    await plugin.request({ method: 'POST', body: { ollamaModel: 'qwen3:8b' } })
+    await comment('Hello two')
+    assert.equal(requests.length, 1)
+  })
+
   test('POST: APIキーを設定すると未設定エラーを解決済みに置き換える', async () => {
     start({ errors: [{ code: 'API_KEY_EMPTY' }, { code: 403 }, { code: 'API_KEY_EMPTY' }] })
     await plugin.request({ method: 'POST', body: { apiKey: 'key' } })
@@ -576,6 +610,18 @@ describe('init と destroy', () => {
       assert.equal((await plugin.request({ method: 'GET' })).code, 500)
     })
   }
+
+  test('終了後に届いた応答やエラーは、履歴に書き込まない', async () => {
+    startDeepL()
+    await comment('Hello one')
+    await comment('Hello two')
+    plugin.destroy()
+    await reply(0, 200, deepl('一'))
+    requests[1].fail('ECONNRESET')
+    await flush()
+    assert.deepEqual(state.translations, [])
+    assert.deepEqual(state.errors, [])
+  })
 
   test('init前のdestroyは例外にならない', () => plugin.destroy())
 })
