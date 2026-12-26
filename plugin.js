@@ -92,9 +92,18 @@ function isKanjiHeavyJapanese(text) {
 /** 日本語の笑いの「w」。英単語の一部(wow、www.example.com)や、1文字だけの半角 w(w/ など)は含めない */
 const JA_LAUGH = /ｗ+|(?<![a-z0-9])w{2,}(?![a-z0-9.])|(?<=[\u3040-\u30FF\u3400-\u9FFF])w+(?![a-z0-9])/gi
 
+/** URL、メンション、ハッシュタグを除く。英字が多く、本文の言語とは関係がない。URLの直後に続く日本語は残す */
+function stripLinks(text) {
+  return text
+    .replace(/https?:\/\/[\x21-\x7E]+/g, '')
+    .replace(/@\S+/g, '')
+    .replace(/#\S+/g, '')
+}
+
 function detectLang(comment) {
-  const text = comment.replace(JA_LAUGH, '')
-  const laughs = text !== comment
+  const body = stripLinks(comment)
+  const text = body.replace(JA_LAUGH, '')
+  const laughs = text !== body
   if (isKanjiHeavyJapanese(text)) return 'JA'
   // 漢字だけの語に笑いが付いていれば、中国語ではなく日本語とみなす
   if (laughs && /\p{Script=Han}/u.test(text) && !/[a-z]/i.test(text) &&
@@ -128,12 +137,9 @@ function toPlainText(html) {
 }
 
 function shouldSkip(text) {
-  const stripped = text
-    .replace(/https?:\/\/\S+/g, '')
+  const stripped = stripLinks(text)
     .replace(/[\u{1F000}-\u{1FFFF}]/gu, '')
     .replace(/[\u2600-\u27BF]/g, '')
-    .replace(/@\S+/g, '')
-    .replace(/#\S+/g, '')
     .replace(JA_LAUGH, '')
     .trim()
   if (stripped.length <= 1) return true

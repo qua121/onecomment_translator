@@ -58,6 +58,14 @@ testTable('言語判定', detectLang, [
   // 半角カナの記号を使った顔文字は、言語の判定に影響しない
   ['你好(ﾟ∀ﾟ)', 'ZH'],
   ['hello (ﾟДﾟ)ﾉ', 'OTHER'],
+  // URL、メンション、ハッシュタグの英字は数えない
+  ['この動画おすすめです https://www.youtube.com/watch?v=abcdefghijk', 'JA'],
+  ['https://www.youtube.com/watch?v=abcdefghijkこれすごい', 'JA'],
+  ['@example_viewer_name ありがとう', 'JA'],
+  ['楽しかった #ExampleStreamTag2026', 'JA'],
+  ['@さくら hi there', 'OTHER'],
+  ['@example_viewer_name 감사합니다', 'KO'],
+  ['look at this https://example.com/abc', 'OTHER'],
   // 笑いではない「w」
   ['wow that was great', 'OTHER'],
   ['see www.example.com', 'OTHER'],
@@ -94,6 +102,7 @@ testTable('翻訳しないコメント', shouldSkip, [
   ['https://example.com/abc', true],
   ['@bob', true],
   ['#tag', true],
+  ['https://example.com/abc 見て', false],
   ['Hello world', false],
   ['@bob hi there', false],
   ['안녕하세요', false],
