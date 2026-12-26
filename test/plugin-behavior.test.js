@@ -477,20 +477,29 @@ describe('request', () => {
 
   test('GET: バージョンが同じなら中身を返さない', async () => {
     startDeepL()
+    const { version } = (await get()).response
     const full = {
       code: 200,
-      response: { translations: [], errors: [], debugLog: state.debugLog, version: 0 },
+      response: { translations: [], errors: [], debugLog: state.debugLog, version },
     }
     assert.deepEqual(await get(), full)
     assert.deepEqual(await get({ version: '-1' }), full)
     assert.deepEqual(await get({ type: 'constructor' }), full)
-    assert.deepEqual(await get({ version: '0' }), { code: 200, response: { changed: false, version: 0 } })
+    assert.deepEqual(await get({ version: String(version) }), { code: 200, response: { changed: false, version } })
 
     await comment('Hello world')
     await reply(0, 200, deepl('こんにちは'))
-    const { response } = await get({ version: '0' })
-    assert.equal(response.version, 1)
+    const { response } = await get({ version: String(version) })
+    assert.ok(response.version > version)
     assert.equal(response.translations.length, 1)
+  })
+
+  test('GET: ログが増えただけでも、新しい中身を返す', async () => {
+    startDeepL()
+    const { version } = (await get()).response
+    await comment('こんにちは')
+    const { response } = await get({ version: String(version) })
+    assert.match(response.debugLog[0].message, /^skip \(JA=target\)/)
   })
 
   test('GET: Ollamaの接続テスト', async () => {
@@ -547,15 +556,17 @@ describe('request', () => {
 
   test('POST: APIキーを設定すると未設定エラーを解決済みに置き換える', async () => {
     start({ errors: [{ code: 'API_KEY_EMPTY' }, { code: 403 }, { code: 'API_KEY_EMPTY' }] })
+    const { version } = (await get()).response
     await plugin.request({ method: 'POST', body: { apiKey: 'key' } })
     assert.deepEqual(state.errors.map((e) => e.code), ['RESOLVED', 403])
     assert.equal(state.errors[0].timestamp, NOW)
-    assert.equal((await get()).response.version, 1)
+    assert.ok((await get()).response.version > version)
   })
 
   test('DELETE: 指定した一覧だけを消す', async () => {
     startDeepL({ translations: [{ id: 1 }], errors: [{ code: 2 }] })
     const ok = { code: 200, response: { ok: true } }
+    const { version } = (await get()).response
 
     assert.deepEqual(await remove('translations'), ok)
     assert.deepEqual(state.translations, [])
@@ -568,7 +579,7 @@ describe('request', () => {
 
     assert.deepEqual(await remove('debug'), ok)
     assert.deepEqual(logs(), ['debug log cleared'])
-    assert.equal((await get()).response.version, 3)
+    assert.ok((await get()).response.version > version)
 
     for (const target of [undefined, 'debugLog', 'apiKey', 'constructor']) {
       assert.deepEqual(await remove(target),
