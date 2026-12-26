@@ -728,7 +728,16 @@
           Google翻訳チームが開発した翻訳特化モデル。わずか3.3GBで55言語に対応し、同サイズの汎用モデルより大幅に高い翻訳品質を実現します。英語・中国語・韓国語・スペイン語→日本語の翻訳に特に強く、リアルタイム配信での応答速度も抜群です。
         </div>
 
-        <div class="step-sub">◆ 用途別おすすめモデル（2026年3月調査）</div>
+        <div class="step-sub">◆ より正確に訳したいとき（2026年12月追加）</div>
+        <div class="code-block">ollama pull hf.co/tencent/Hy-MT3-1.8B-GGUF:Q4_K_M</div>
+        <div class="step-body">
+          Tencent が公開している翻訳専用モデル Hy-MT3 の小型版です。配信コメントでの比較では、translategemma:4b より正確で、訳す時間は約3分の1でした（CPU で測定）。韓国語から日本語への翻訳では、配信の俗語の用語集も使います。<br>
+          VRAMに余裕があれば、一回り大きい 7B 版も使えます。
+        </div>
+        <div class="code-block">ollama pull hf.co/tencent/Hy-MT3-7B-GGUF:Q4_K_M</div>
+        <div class="step-body">モデル名の欄には、「hf.co/」から始まる名前をそのまま入力してください。</div>
+
+        <div class="step-sub">◆ 用途別おすすめモデル（2026年3月調査、Hy-MT3 は12月）</div>
         <table class="model-table">
           <thead>
             <tr>
@@ -746,6 +755,20 @@
               <td>55言語</td>
               <td>Gemma ToU</td>
               <td>★ 一般に推奨。翻訳特化・高速。VRAMに余裕が生まれ安定動作</td>
+            </tr>
+            <tr>
+              <td class="model-name">hf.co/tencent/Hy-MT3-1.8B-GGUF:Q4_K_M</td>
+              <td>1.3 GB</td>
+              <td>102言語</td>
+              <td>Apache 2.0</td>
+              <td>翻訳専用。小さくて速い</td>
+            </tr>
+            <tr>
+              <td class="model-name">hf.co/tencent/Hy-MT3-7B-GGUF:Q4_K_M</td>
+              <td>5.1 GB</td>
+              <td>102言語</td>
+              <td>Apache 2.0</td>
+              <td>翻訳専用。VRAMに余裕がある方向け</td>
             </tr>
             <tr>
               <td class="model-name">qwen3.5:9b</td>

@@ -237,6 +237,35 @@ describe('Ollama', () => {
     assert.equal(state.translations[0].original, '방종이냐')
   })
 
+  test('Hy-MT3 1.8B には、会話の型を使わず公式の形で送る', async () => {
+    startOllama({ ollamaModel: 'hf.co/tencent/Hy-MT3-1.8B-GGUF:Q4_K_M' })
+    await comment('방종이냐')
+    assert.equal(requests[0].options.path, '/api/generate')
+    const payload = JSON.parse(requests[0].body)
+    assert.equal(payload.model, 'hf.co/tencent/Hy-MT3-1.8B-GGUF:Q4_K_M')
+    assert.equal(payload.raw, true)
+    assert.equal(payload.stream, false)
+    assert.equal(
+      payload.prompt,
+      '<｜hy_begin▁of▁sentence｜><｜hy_User｜>Reference the following translations:\n방종 translates to 配信終了\n\n' +
+      'Translate the following text into Japanese. Note that you should only output the translated result ' +
+      'without any additional explanation:\n\n방종이냐<｜hy_Assistant｜>'
+    )
+    await reply(0, 200, { response: '配信終了なの？' })
+    assert.equal(state.translations[0].translated, '配信終了なの？')
+  })
+
+  test('Hy-MT3 7B には会話として送り、日本語以外へ訳すときは用語集を付けない', async () => {
+    startOllama({ ollamaModel: 'hf.co/tencent/Hy-MT3-7B-GGUF:Q4_K_M', targetLang: 'EN-US' })
+    await comment('방종이냐')
+    assert.equal(requests[0].options.path, '/api/chat')
+    const { messages } = JSON.parse(requests[0].body)
+    assert.equal(messages.length, 1)
+    assert.match(messages[0].content, /^Translate the following text into English\. [\s\S]*\n\n방송 종료이냐$/)
+    await reply(0, 200, ollama('Ending the stream?'))
+    assert.equal(state.translations[0].translated, 'Ending the stream?')
+  })
+
   test('空の応答は1回だけ送り直す', async () => {
     startOllama()
     await comment('Hello world')

@@ -144,6 +144,7 @@ Google Cloud Translation API は一定量（月500,000文字）の無料枠が�
 
 | モデル | ライセンス | 商用利用 |
 |--------|-----------|---------|
+| Hy-MT3 | Apache 2.0 | 可 |
 | Qwen3 / Qwen3.5 | Apache 2.0 | 可 |
 | TranslateGemma | Gemma Terms of Use | 条件付き可（要確認） |
 | Gemma 3 | Gemma Terms of Use | 条件付き可（要確認） |
