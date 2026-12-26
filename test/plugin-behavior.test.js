@@ -308,6 +308,45 @@ describe('コメントの判定', () => {
     assert.equal(await detect('こんにちは', 'EN-US'), 'JA')
   })
 
+  const EMOJI = '<img src="https://yt3.ggpht.com/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789=w48-h48" alt=":_smile:">'
+
+  test('絵文字画像が付いても、言語の判定は変わらない', async () => {
+    assert.equal(await detect(`かわいい${EMOJI}`, 'JA'), null)
+    assert.equal(await detect(`最高${EMOJI}${EMOJI}`, 'JA'), null)
+    assert.equal(await detect(`안녕하세요${EMOJI}`, 'JA'), 'KO')
+    assert.equal(await detect(`${EMOJI}你好世界`, 'JA'), 'ZH')
+    assert.equal(await detect(`Hello world${EMOJI}`, 'JA'), 'OTHER')
+  })
+
+  test('絵文字画像だけのコメントは翻訳しない', async () => {
+    assert.equal(await detect(EMOJI, 'JA'), null)
+    assert.equal(await detect(`${EMOJI} ${EMOJI}`, 'JA'), null)
+  })
+
+  for (const [name, input, expected] of [
+    ['画像タグ', `Hello${EMOJI}world ${EMOJI}`, 'Hello world'],
+    ['改行とリンク', 'see<br><a href="https://example.com">this</a>', 'see this'],
+    ['属性の中の「>」', `Hi <img alt='a>b' src="x">there`, 'Hi there'],
+    ['文字参照', 'Tom &amp; Jerry &lt;3 it&#39;s &quot;ok&quot;', `Tom & Jerry <3 it's "ok"`],
+    ['視聴者が書いたタグは残す', 'use &lt;img&gt; tag', 'use <img> tag'],
+    ['二重には戻さない', 'type &amp;lt; here', 'type &lt; here'],
+    ['タグではない「<」', 'I <3 you, a < b > c', 'I <3 you, a < b > c'],
+  ]) {
+    test(`視聴者が書いた文字だけを送る: ${name}`, async () => {
+      startDeepL()
+      await comment(input)
+      assert.equal(new URLSearchParams(requests[0].body).get('text'), expected)
+    })
+  }
+
+  test('元のコメントは書き換えない', async () => {
+    startDeepL()
+    await comment(`Hello${EMOJI}`)
+    const input = { id: 'x', data: { comment: `Hi there${EMOJI}` } }
+    plugin.filterComment(input)
+    assert.equal(input.data.comment, `Hi there${EMOJI}`)
+  })
+
   test('コメントの形の違いを吸収する', async () => {
     startDeepL()
     for (const input of [
