@@ -92,6 +92,14 @@ testTable('訳文の整形', cleanLLMOutput, [
   ['「こんにちは」', 'こんにちは'],
   ['"こんにちは"', 'こんにちは'],
   ['<think></think>\nこんにちは', 'こんにちは'],
+  // 思考過程は中身ごと取り除く
+  ['<think>Okay, translate this.</think>\nこんにちは', 'こんにちは'],
+  ['<think>\nLet me check.\n「やあ」かな\n</think>\n\nこんにちは', 'こんにちは'],
+  ['Okay, translate this.</think>\nこんにちは', 'こんにちは'],
+  ['こんにちは<think>Is this right?', 'こんにちは'],
+  // 思考過程だけの応答は空にする（呼び出し側で「応答が空」のエラーになる）
+  ['<think>Okay, translate this.</think>', ''],
+  ['<think>Okay, the user said', ''],
   ['こんにちは<|im_end|><|im_start|>user\nhello', 'こんにちは'],
   ['こんにちはuser\nhello', 'こんにちは'],
   ['こんにちは! 😀 Let me check', 'こんにちは! 😀'],
