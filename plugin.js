@@ -208,17 +208,28 @@ class LRUCache {
 }
 
 /**
+ * 応答の本文を最後まで受け取ってから onEnd(data) を呼ぶ。
+ * 文字の途中で分かれて届くことがあるため、全部つないでから文字列にする。
+ * 応答の途中で接続が切れても req の error は起きないので、ここで onError を呼ぶ
+ */
+function readBody(res, onEnd, onError) {
+  const chunks = []
+  res.on('data', (chunk) => { chunks.push(Buffer.from(chunk)) })
+  res.on('end', () => onEnd(Buffer.concat(chunks).toString('utf8')))
+  res.on('error', onError)
+}
+
+/**
  * POSTを送り、応答の本文を最後まで受け取ってから onEnd(statusCode, data) を呼ぶ。
  * 通信エラーとタイムアウトはここで reject する。
  */
 function postRequest(transport, options, body, { timeoutMs, networkErrorCode, reject, onEnd }) {
+  const onError = (e) => reject({ code: networkErrorCode, message: e.message })
   const req = transport.request(options, (res) => {
-    let data = ''
-    res.on('data', (chunk) => { data += chunk })
-    res.on('end', () => onEnd(res.statusCode, data))
+    readBody(res, (data) => onEnd(res.statusCode, data), onError)
   })
 
-  req.on('error', (e) => reject({ code: networkErrorCode, message: e.message }))
+  req.on('error', onError)
 
   req.setTimeout(timeoutMs, () => {
     req.destroy()
@@ -248,11 +259,12 @@ function callGoogleTranslateAPI(text, apiKey, targetLang = 'JA') {
       },
     }
 
-    const req = https.request(options, (res) => {
-      let data = ''
-      res.on('data', (chunk) => { data += chunk })
-      res.on('end', () => {
-        if (res.statusCode === 200) {
+    postRequest(https, options, body, {
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      networkErrorCode: 'GOOGLE_NETWORK_ERROR',
+      reject,
+      onEnd: (statusCode, data) => {
+        if (statusCode === 200) {
           try {
             const json = JSON.parse(data)
             resolve(json.data.translations[0].translatedText)
@@ -261,21 +273,11 @@ function callGoogleTranslateAPI(text, apiKey, targetLang = 'JA') {
           }
         } else {
           // 無効なキーでも 403 ではなく 400 が返るため、応答の理由で見分ける
-          const code = data.includes('API_KEY_INVALID') ? 'GOOGLE_INVALID_KEY' : `GOOGLE_${res.statusCode}`
+          const code = data.includes('API_KEY_INVALID') ? 'GOOGLE_INVALID_KEY' : `GOOGLE_${statusCode}`
           reject({ code, message: data })
         }
-      })
+      },
     })
-
-    req.on('error', (e) => reject({ code: 'GOOGLE_NETWORK_ERROR', message: e.message }))
-
-    req.setTimeout(REQUEST_TIMEOUT_MS, () => {
-      req.destroy()
-      reject({ code: 'TIMEOUT', message: 'Request timed out' })
-    })
-
-    req.write(body)
-    req.end()
   })
 }
 
@@ -441,10 +443,9 @@ function testOllamaConnection() {
       timeout: OLLAMA_TEST_TIMEOUT_MS,
     }
 
+    const onError = (e) => finish({ ok: false, error: `接続失敗: ${e.message}` })
     const req = http.get(options, (res) => {
-      let data = ''
-      res.on('data', (chunk) => { data += chunk })
-      res.on('end', () => {
+      readBody(res, (data) => {
         if (res.statusCode !== 200) {
           finish({ ok: false, error: `HTTP ${res.statusCode}` })
           return
@@ -455,9 +456,9 @@ function testOllamaConnection() {
         } catch (e) {
           finish({ ok: false, error: 'レスポンス解析エラー' })
         }
-      })
+      }, onError)
     })
-    req.on('error', (e) => finish({ ok: false, error: `接続失敗: ${e.message}` }))
+    req.on('error', onError)
     req.on('timeout', () => {
       req.destroy()
       finish({ ok: false, error: 'タイムアウト' })
