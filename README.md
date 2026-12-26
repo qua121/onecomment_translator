@@ -15,7 +15,7 @@
 ### 1. DeepL APIキーを取得する
 
 1. [DeepL公式サイト](https://www.deepl.com/account/summary) でアカウントを作成
-2. 「DeepL API Free」プランを選択（月50万文字まで無料）
+2. 無料の「Developer」プランを選択（**合計**100万文字まで。毎月のリセットはありません）
 3. ダッシュボードからAPIキーをコピーする
 
 ### 2. プラグインをインストールする
@@ -95,7 +95,12 @@
 
 ### 文字数制限について
 
-DeepL Free APIは月50万文字まで無料です。通常の配信コメント量では超過しませんが、超過した場合はエラータブに通知が表示されます。
+DeepL の無料枠は、契約しているプランで異なります。上限に達するとエラータブに通知が表示されます。
+
+- **Developer**（新規登録はこちら）: 合計100万文字まで。使い切ってもリセットされません
+- **API Free**（新規受付は終了。以前からの利用者のみ）: 月50万文字まで
+
+最新の条件は [DeepL のヘルプ](https://support.deepl.com/hc/en-us/articles/360021200939-DeepL-API-Free) を確認してください。
 
 Google Cloud Translation API は一定量（月500,000文字）の無料枠があります。超過後は従量課金となります。詳細は [Google Cloud 料金ページ](https://cloud.google.com/translate/pricing) を確認してください。
 

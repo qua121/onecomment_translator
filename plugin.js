@@ -463,8 +463,8 @@ const ERROR_CATALOG = {
     link: 'https://www.deepl.com/account/summary',
   },
   456: {
-    cause: '今月の無料枠（50万文字）を超えました',
-    solution: 'DeepL Proへのアップグレードを検討してください',
+    cause: 'DeepLの文字数の上限（無料枠など）に達しました',
+    solution: 'DeepLのアカウント画面で残りの文字数を確認するか、設定で別の翻訳エンジンに切り替えてください',
     link: 'https://www.deepl.com/pro',
   },
   429: {
