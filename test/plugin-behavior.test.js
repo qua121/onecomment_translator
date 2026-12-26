@@ -480,7 +480,7 @@ describe('request', () => {
     const { version } = (await get()).response
     const full = {
       code: 200,
-      response: { translations: [], errors: [], debugLog: state.debugLog, version },
+      response: { translations: [], errors: [], debugLog: state.debugLog, version, missingKey: null },
     }
     assert.deepEqual(await get(), full)
     assert.deepEqual(await get({ version: '-1' }), full)
@@ -492,6 +492,22 @@ describe('request', () => {
     const { response } = await get({ version: String(version) })
     assert.ok(response.version > version)
     assert.equal(response.translations.length, 1)
+  })
+
+  test('GET: 選んでいるエンジンのキーが未設定なら知らせる', async () => {
+    start()
+    const missing = async (body) => {
+      const { version } = (await get()).response
+      await plugin.request({ method: 'POST', body })
+      return (await get({ version: String(version) })).response.missingKey
+    }
+    assert.equal((await get()).response.missingKey, 'deepl')
+    assert.equal(await missing({ engine: 'google' }), 'google')
+    assert.equal(await missing({ googleApiKey: 'key' }), null)
+    assert.equal(await missing({ engine: 'deepl' }), 'deepl')
+    assert.equal(await missing({ apiKey: 'key:fx' }), null)
+    assert.equal(await missing({ apiKey: '', engine: 'ollama' }), null)
+    assert.deepEqual(state.errors.filter((e) => e.code !== 'RESOLVED'), [])
   })
 
   test('GET: ログが増えただけでも、新しい中身を返す', async () => {

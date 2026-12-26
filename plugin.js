@@ -637,6 +637,14 @@ function findInvalidSetting(body) {
   return null
 }
 
+/** 選んでいるエンジンに必要な API キーが未設定なら、そのエンジン名を返す */
+function findMissingKey(store) {
+  const engine = store.get('engine') || 'deepl'
+  if (engine === 'deepl' && !store.get('apiKey')) return 'deepl'
+  if (engine === 'google' && !store.get('googleApiKey')) return 'google'
+  return null
+}
+
 const plugin = {
   name: 'コメント翻訳',
   uid: PLUGIN_UID,
@@ -744,12 +752,10 @@ const plugin = {
     const engine = store.get('engine') || 'deepl'
     const targetLang = store.get('targetLang') || 'JA'
 
-    if (engine === 'deepl' && !store.get('apiKey')) {
-      this._log('DEBUG', `翻訳スキップ: DeepL APIキー未設定 (text="${text.slice(0, 20)}")`)
-      return
-    }
-    if (engine === 'google' && !store.get('googleApiKey')) {
-      this._log('DEBUG', `翻訳スキップ: Google APIキー未設定 (text="${text.slice(0, 20)}")`)
+    const missingKey = findMissingKey(store)
+    if (missingKey) {
+      const keyName = missingKey === 'google' ? 'Google' : 'DeepL'
+      this._log('DEBUG', `翻訳スキップ: ${keyName} APIキー未設定 (text="${text.slice(0, 20)}")`)
       return
     }
 
@@ -882,6 +888,7 @@ const plugin = {
             errors: store.get('errors') || [],
             debugLog: store.get('debugLog') || [],
             version: this._stateVersion,
+            missingKey: findMissingKey(store),
           },
         }
       }
