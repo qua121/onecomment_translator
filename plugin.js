@@ -104,6 +104,21 @@ function detectLang(text) {
   return 'OTHER'
 }
 
+/** わんコメがコメント本文に入れるHTMLタグ。絵文字は <img> で届く */
+const COMMENT_TAG = /<\/?(?:img|br|a|span)\b(?:"[^"]*"|'[^']*'|[^'">])*>/gi
+const HTML_ENTITIES = { lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', amp: '&', '#39': "'", '#039': "'", '#x27': "'" }
+
+/**
+ * コメント本文(HTML)を、視聴者が書いた文字だけに戻す。
+ * タグの英字が残ると、日本語を英語と誤判定し、タグごと翻訳に送ってしまう。
+ * 視聴者が入力した「<」は &lt; で届くため、先にタグを消してから文字参照を戻す
+ */
+function toPlainText(html) {
+  const withoutTags = html.replace(COMMENT_TAG, ' ')
+  const text = withoutTags === html ? html : withoutTags.replace(/\s+/g, ' ').trim()
+  return text.replace(/&(lt|gt|quot|apos|nbsp|amp|#0?39|#x27);/gi, (_, name) => HTML_ENTITIES[name.toLowerCase()])
+}
+
 function shouldSkip(text) {
   const stripped = text
     .replace(/https?:\/\/\S+/g, '')
@@ -635,11 +650,12 @@ const plugin = {
       this._commentStructureLogged = true
     }
 
-    const text =
+    const body =
       comment?.data?.comment ??
       comment?.data?.text ??
       comment?.comment ??
       ''
+    const text = typeof body === 'string' ? toPlainText(body) : ''
 
     const name =
       comment?.data?.displayName ??
