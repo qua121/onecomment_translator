@@ -54,7 +54,7 @@ const SOURCE_LANG_FOR_PROMPT = {
 
 /** 言語判定に使う文字の範囲。detectLangはこの並び順で判定する */
 const LANG_PATTERNS = {
-  JA: /[\u3040-\u309F\u30A0-\u30FF]/g,
+  JA: /[\u3040-\u309F\u30A0-\u30FF\uFF66-\uFF9D]/g, // 半角カナを含む。顔文字に多い半角の濁点と半濁点は除く
   KO: /[\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F]/g,
   ZH: /[\u4E00-\u9FFF\u3400-\u4DBF\u{20000}-\u{2A6DF}]/gu,
 }

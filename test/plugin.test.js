@@ -51,6 +51,13 @@ testTable('言語判定', detectLang, [
   ['ねーよwwwwwwwwwwwwwwwwwwww', 'JA'],
   ['店長ｗｗｗ', 'JA'],
   ['犯罪w', 'JA'],
+  // 半角カナ
+  ['ｷﾀｰｰｰ!!', 'JA'],
+  ['ﾜﾛｽｗｗｗ', 'JA'],
+  ['ｽｺﾞｽ', 'JA'],
+  // 半角カナの記号を使った顔文字は、言語の判定に影響しない
+  ['你好(ﾟ∀ﾟ)', 'ZH'],
+  ['hello (ﾟДﾟ)ﾉ', 'OTHER'],
   // 笑いではない「w」
   ['wow that was great', 'OTHER'],
   ['see www.example.com', 'OTHER'],
